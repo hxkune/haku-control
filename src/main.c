@@ -179,6 +179,14 @@ static volatile LONG test_zone = -1, test_at;   // the first-run guide's test: t
 #define TEST_MS      60000    // ended by the window, or by itself when the window is gone
 static volatile LONG test_white;   // the tested zone is a white-only light: a gentle level step instead of green
 static preview_t pv;               // the guide's "Evening light" (preview.h)
+// ends it; the log says how, since what the lights show is not logged (checks on real lights go by the log)
+static unsigned long long pv_stop(const char *how) {
+    int had = pv.zones != 0;
+    unsigned long long m = pv_end(&pv, GetTickCount());
+    if (m && how) logf_("preview ended: %s", how);
+    else if (!m && had) logf_("preview had ended by itself (%d s)", PV_MS / 1000);
+    return m;
+}
 static volatile LONG xfade_req;          // a profile switch: the next frames blend over from the last one
 #define XFADE_MS     800
 static HINSTANCE app_inst;
@@ -415,11 +423,11 @@ static unsigned __stdcall render_thread(void *p) {
     while (running) {
         if (InterlockedExchange(&need_reinit, 0)) {
             // after resume from sleep: controllers were power-cycled
-            close_devices(0); Sleep(1500); open_devices(); test_zone = -1; pv_end(&pv, GetTickCount()); build_scene();
+            close_devices(0); Sleep(1500); open_devices(); test_zone = -1; pv_stop("devices changed"); build_scene();
         }
         if (InterlockedExchange(&need_own, 0)) { own_apply(); build_scene(); ui_refresh(); }
         // the zones may be numbered anew: the test must not land on another device
-        if (nano_layout_changed() | lights_changed() | ext_layout_changed()) { test_zone = -1; pv_end(&pv, GetTickCount()); build_scene(); ui_refresh(); }
+        if (nano_layout_changed() | lights_changed() | ext_layout_changed()) { test_zone = -1; pv_stop("devices changed"); build_scene(); ui_refresh(); }
         if (InterlockedExchange(&need_reload, 0) ||
             (GetTickCount() - last_cfg_check > 1000 && (last_cfg_check = GetTickCount(), cfg_changed_on_disk()))) {
             own_apply();
@@ -659,7 +667,7 @@ static void update_tip(void) {
 }
 
 static void set_effect(int fx) {
-    pv_end(&pv, GetTickCount());   // changed by hand (or by a profile): a late "back" or "keep" then changes nothing
+    pv_stop("effect changed");   // changed by hand (or by a profile): a late "back" or "keep" then changes nothing
     EnterCriticalSection(&cs);
     int went_off = fx != cur_effect && fx == effect_index("off");
     if (went_off) prev_effect = cur_effect;
@@ -673,7 +681,7 @@ static void set_effect(int fx) {
 }
 
 static void set_brightness_ex(float b, int save_now) {
-    pv_end(&pv, GetTickCount());
+    pv_stop("brightness changed");
     b = clampf(b, 0.05f, 1);
     EnterCriticalSection(&cs); brightness = b; LeaveCriticalSection(&cs);
     char v[16]; snprintf(v, sizeof(v), "%d", (int)(b * 100 + 0.5f));
@@ -781,7 +789,7 @@ int app_preset_save(int id, const char *name, const char *effect, const char *pa
 }
 
 void app_preset_apply(int id) {
-    pv_end(&pv, GetTickCount());
+    pv_stop("preset applied");
     char sec[24]; snprintf(sec, sizeof(sec), "preset.%d", id);
     const char *eff = cfg_get(sec, "effect", NULL);
     if (!eff) return;
@@ -888,7 +896,7 @@ static int prof_why;
 
 static void profile_apply(int id, int why) {
     if (!profile_exists(id)) return;
-    pv_end(&pv, GetTickCount());
+    pv_stop("profile applied");
     InterlockedExchange(&xfade_req, 1);   // before the new setup reaches the render thread, so it blends from the old one
     if (!prof_switch(id)) { ui_refresh_state(); return; }   // nothing changed: the one in use keeps its setup (why: prof_json)
     prof_why = why;
@@ -1528,7 +1536,7 @@ void app_identify(const char *zone) {
     char z[64];
     for (int k = 0; k < MAX_ZONES; k++) {
         zone_section(k, z, sizeof(z));
-        if (!_stricmp(z, zone)) { ident_at = (LONG)GetTickCount(); ident_zone = k; return; }
+        if (!_stricmp(z, zone)) { ident_at = (LONG)GetTickCount(); ident_zone = k; logf_("blink: %s", z); return; }
     }
 }
 
@@ -1540,7 +1548,7 @@ void app_test(const char *zone) {
         if (zone[0] && !_stricmp(z, zone)) {
             char d[24]; snprintf(d, sizeof(d), "dev.%d", k >= ZONE_EXT0 ? ext_slot_id(k - ZONE_EXT0) : 0);
             test_white = k >= ZONE_EXT0 && !_stricmp(cfg_get(d, "caps", ""), "white");
-            test_at = (LONG)GetTickCount(); test_zone = k; return;
+            test_at = (LONG)GetTickCount(); test_zone = k; logf_("show with light: %s", z); return;
         }
     }
     test_zone = -1;
@@ -1560,13 +1568,14 @@ void app_preview(const char *zones) {
         }
     }
     test_zone = -1;
-    if (m) pv_start(&pv, m, GetTickCount()); else pv_end(&pv, GetTickCount());
+    if (m) { pv_start(&pv, m, GetTickCount()); logf_("preview started: %.200s (ends by itself in %d s)", zones, PV_MS / 1000); }
+    else pv_stop("put back");
 }
 
 // "Keep": what the preview shows is saved as those zones' white light, and the lights come on if they were off.
 // 1 kept, 0 it had already ended (by hand, by its time, by "back": nothing is written over that), -1 not saved
 int app_preview_keep(void) {
-    unsigned long long m = pv_end(&pv, GetTickCount());
+    unsigned long long m = pv_stop(NULL);   // ("preview kept" below once saved)
     if (!m) return 0;
     char z[64], lv[8], kv[8];
     snprintf(lv, sizeof(lv), "%d", (int)(PV_LEVEL * 100 + .5f)); snprintf(kv, sizeof(kv), "%d", PV_KELVIN);
