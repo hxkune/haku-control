@@ -749,6 +749,7 @@ body.no-net #accounts, body.no-net #phone-card { display: none !important; }
 #set-grid { row-gap: 20px; }
 #phone-card { grid-row: span 2; }   /* the tall one: the card after it goes under its short neighbour, not under a gap */
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-bottom: 1px solid var(--line); }
+.card > .set-row:last-child { border-bottom: 0; }
 .set-row b { font-size: 13.5px; font-weight: 600; }
 .set-row .muted { margin-top: 4px; }
 .perf-list { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
