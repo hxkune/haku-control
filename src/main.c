@@ -1848,6 +1848,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (rules_tick(1)) SetTimer(h, RULES_TIMER, 200, NULL);
             if (!auto_paused() && !rules_holding()) auto_tick();   // a scenario in charge goes first; a program's profile waits
             sched_tick(); conflicts_tick(); update_tip(); tray_refresh();
+            if (pv.zones && !pv_active(&pv, GetTickCount())) pv_stop(NULL);   // its 45 s are up: logged now, not at the next change
         }
         if (wp == RULES_TIMER && !rules_tick(0)) KillTimer(h, RULES_TIMER);
         return 0;
