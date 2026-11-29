@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.93',
+    en: ['The log now records the first-run guide’s light checks: Blink, Show with light, when the evening light starts and how it ended (Put back as it was, a change in the tray or on the phone, or by itself after 45 seconds). Handy when you send a report about a lamp.'],
+    ru: ['Теперь в журнал записываются проверки света в мастере первого запуска: «Мигнуть», «Показать светом», начало вечернего света и то, чем он закончился («Вернуть как было», смена в трее или на телефоне, или сам через 45 секунд). Пригодится, если пришлёте отчёт о лампе.'],
+    fr: ['Le journal note maintenant les essais de lumière du guide du premier lancement : Clignoter, Montrer, le début de la lumière du soir et sa fin (Remettre comme avant, un changement dans la barre des tâches ou sur le téléphone, ou d’elle-même après 45 secondes). Utile si vous envoyez un rapport sur une lampe.'] },
   { v: '0.4.92',
     en: ['Blink now shows on AiDot bulbs: they blink in one-second steps, since a bulb fades between colours and the quick blink used to average out to nothing.'],
     ru: ['«Мигнуть» теперь видно на лампах AiDot: они мигают секундными шагами. Лампа плавно переходит между цветами, и прежнее быстрое мигание сглаживалось до незаметного.'],
