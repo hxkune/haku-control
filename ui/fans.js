@@ -140,7 +140,9 @@ function drawFanTile(c, x, y, w, h, fw) {
   // the line under it: rpm · %, or what is wrong, on two lines when one is too narrow for it
   c.font = `${(st ? 9 : 10) * d}px ${WIDE}`;
   const fit = s => { while (s.length > 1 && c.measureText(s).width > w + 12 * d) s = s.slice(0, -2) + '…'; return s; };
-  const s = i == null ? t('fans.empty') : st ? st[0] : `${f.rpm == null || f.rpm < 0 ? '—' : f.rpm} ${t('fans.rpmu')} · ${f.pct == null ? '—' : Math.round(f.pct) + '%'}`;
+  // a pump on its own power spins at 0% output: the % says nothing then, so only the rpm shows
+  const pctS = !f.own && !f.pct && f.rpm > 0 ? '' : ` · ${f.pct == null ? '—' : Math.round(f.pct) + '%'}`;
+  const s = i == null ? t('fans.empty') : st ? st[0] : `${f.rpm == null || f.rpm < 0 ? '—' : f.rpm} ${t('fans.rpmu')}${pctS}`;
   const sp2 = s.indexOf(' '), ls = (st && sp2 > 0 && c.measureText(s).width > w + 12 * d ? [s.slice(0, sp2), s.slice(sp2 + 1)] : [s]).map(fit);
   const lh = 8 * d + ls.length * 10 * d, R = Math.max(8 * d, Math.min(w, h - lh) * .4), cx = x + w / 2, cy = y + (h - lh) / 2, k = R / 21;
   c.save(); c.translate(cx, cy); c.scale(k, k); c.lineWidth = 1.3 * d / k; c.strokeStyle = inkA(.32);
