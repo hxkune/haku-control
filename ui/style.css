@@ -669,6 +669,7 @@ body.calm .fl-bar b { transition: none; }
 .empty { text-align: center; padding: 50px 30px; }
 .empty .muted { max-width: 440px; margin: 12px auto 22px; }
 .empty h3::before { display: none; }
+.empty .btn-row { justify-content: center; }   /* the buttons under the centred text */
 .empty-art { width: 90px; height: 54px; margin: 0 auto 22px; background: var(--strong); opacity: .9;
   -webkit-mask: url(mark.svg) center / contain no-repeat; mask: url(mark.svg) center / contain no-repeat; }
 .empty-art i { display: none; }
