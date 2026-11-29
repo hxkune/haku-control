@@ -361,6 +361,23 @@
     } finally { S.hw = was; S.orgb = o; S.ext.devs = devs; updateHw(); }
   });
 
+  test('hardware: a Wooting lit through OpenRGB is lit, not told to be found under Devices', async () => {
+    await fresh(); showTab('devices');
+    const was = S.hw, o = S.orgb, devs = S.ext.devs;
+    try {
+      const kb = { cat: 'usb', maker: 'Wooting', name: 'Wooting 60HE v2', id: '31E3:1342' };
+      S.hw = { busy: 0, done: 1, items: [kb] }; S.ext.devs = devs.filter(d => d.kind !== 'wooting');
+      S.orgb = { state: 2, ctls: [] };
+      let r = hwRoute(kb); ok(r.act === 'scan' && r.text === t('hw.haku.add'), 'nowhere yet: ' + JSON.stringify(r));
+      S.orgb = { state: 2, ctls: [{ i: 9, name: 'Wooting 60HEv2 zone', type: 5, location: 'HID: x', serial: '' }] };
+      r = hwRoute(kb); ok(r.act === 'scan', 'found by OpenRGB, not added there: still haku’s own to add: ' + JSON.stringify(r));
+      S.ext.devs = S.ext.devs.concat([{ id: 78, kind: 'openrgb', title: 'OpenRGB', name: 'Wooting 60HEv2', host: '127.0.0.1', sub: 9, leds: 61, online: 1, enabled: 1 }]);
+      r = hwRoute(kb); ok(r.cls === 'on' && r.text === t('hw.orgb') && !r.act, 'added in OpenRGB: ' + JSON.stringify(r));
+      S.ext.devs = S.ext.devs.concat([{ id: 79, kind: 'wooting', title: 'Wooting 60HE v2', host: '31E3:1342', own: 0, online: 1, enabled: 1 }]);
+      r = hwRoute(kb); ok(r.cls === 'on' && r.text === t('hw.haku'), 'haku’s own driver first: ' + JSON.stringify(r));
+    } finally { S.hw = was; S.orgb = o; S.ext.devs = devs; updateHw(); }
+  });
+
   test('hardware: the iCUE LINK hub leads to its control on Cooling, never to a support request (report bee317226e)', async () => {
     await fresh(); showTab('devices');
     const was = S.hw, devs = S.ext.devs, ctl = cv('link', 'ctl', '0'), hub = { cat: 'usb', maker: 'Corsair', name: 'iCUE LINK System Hub', id: '1B1C:0C3F' };

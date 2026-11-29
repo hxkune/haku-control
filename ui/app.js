@@ -5256,6 +5256,7 @@ const HW_KEYS = {   // USB maker -> words its OpenRGB controllers carry in their
   '1B1C': ['corsair'], '1E71': ['nzxt'], '1532': ['razer'], '046D': ['logitech'], '1038': ['steelseries'], '0CF2': ['lian li', 'strimer'],
   '2516': ['cooler master'], '3633': ['deepcool'], '0951': ['hyperx', 'kingston'], '03F0': ['hyperx'], '1044': ['gigabyte', 'aorus'],
   '2F68': ['thermaltake'], '264A': ['thermaltake'], '0416': ['lian li', 'thermalright'], '3402': ['glorious'], '2433': ['asetek'],
+  '31E3': ['wooting'], '1B80': ['wooting'],
 };
 // who lights each memory stick haku found (main.c ram_src: 0 haku, 1 through OpenRGB, 2 OpenRGB has one that may be it)
 const ramSrc = () => Array.from({ length: Math.min(S.sticks || 0, 2) }, (_, k) => S.ram_own ? 'other' : ['haku', 'orgb', 'unsure'][(S.ram_src || [])[k] || 0] || 'haku');
@@ -5277,9 +5278,13 @@ function hwRoute(it) {
     return cv('link', 'ctl', '0') !== '1' ? { cls: 'warn', text: t('hw.lk.ctl'), act: 'lk' } : !ds.length ? { cls: 'warn', text: t('hw.haku.add'), act: 'scan' }
       : ds.every(d => d.own) ? { cls: 'off', text: t('hw.own') } : { cls: 'on', text: t('hw.haku') };
   }
+  // a Wooting not added as haku's own may be lit through OpenRGB (below); the others are told to find it under Devices
+  let ownAdd = null;
   if (own) {
     const ds = S.ext.devs.filter(d => d.kind === own && lc(d.host).startsWith(lc(own === 'corsairlcd' ? it.id : vid)));
-    return !ds.length ? { cls: 'warn', text: t('hw.haku.add'), act: 'scan' } : ds.every(d => d.own) ? { cls: 'off', text: t('hw.own') } : { cls: 'on', text: t('hw.haku') };
+    if (ds.length) return ds.every(d => d.own) ? { cls: 'off', text: t('hw.own') } : { cls: 'on', text: t('hw.haku') };
+    ownAdd = { cls: 'warn', text: t('hw.haku.add'), act: 'scan' };
+    if (own !== 'wooting') return ownAdd;
   }
   // through the maker's own app (Synapse, GG, G HUB), when one of its devices is added
   const bridge = { '1532': ['razer', 'Razer Synapse'], '1038': ['steelseries', 'SteelSeries GG'], '046D': ['logitech', 'Logitech G HUB'] }[vid];
@@ -5295,6 +5300,7 @@ function hwRoute(it) {
   // a USB device: OpenRGB's own kinds, or a board's USB light controller (ASRock Polychrome USB, RGB Fusion 2, Aura), typed motherboard there
   } else match = ctls.filter(c => (c.type > 2 || c.type === 0) && (HW_KEYS[vid] || []).some(k => lc(c.name).includes(k)));
   const mine = match.filter(c => !orgbOwn(c));
+  if (ownAdd && !mine.some(orgbAdded)) return ownAdd;
   if (mine.length) {
     const free = mine.filter(c => !orgbAdded(c));
     if (free.length) return { cls: 'warn', text: t('hw.orgb.found'), act: 'add', ctls: free };
