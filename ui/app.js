@@ -6808,7 +6808,7 @@ function gdBody(s) {
 }
 function gdFinish(name) {
   gdTestEnd(); gdPvEnd();
-  GUIDE.tips = { name, devs: gdCan().map(x => x.name), prof: 1, tray: 1 };
+  GUIDE.tips = { name, devs: gdCan().map(x => [x.id, x.name]), prof: 1, tray: 1 };   // names are looked up again when drawn: the language may change
   setCfg('general', 'guide', 'done');
   updateGuide();
 }
@@ -6822,7 +6822,7 @@ function updateGuide() {
   if (s === 'done') {
     const T = GUIDE.tips, tip = (k, txt) => T[k] ? `<div class="gd-tip"><p>${txt}</p><button class="btn small ghost" type="button" data-g="tip-${k}"><span>${t('gd.tip.ok')}</span></button></div>` : '';
     html = `<div class="gd-top"><svg class="gd-ic" viewBox="0 0 24 24" aria-hidden="true">${GD_ICON.done}</svg><h3 id="gd-h" tabindex="-1">${t('gd.done.h')}</h3></div>
-      <p class="note" role="status">${esc(T.name ? t('gd.done.t', T.name) : t('gd.done.t0'))}${T.devs?.length ? ' ' + esc(t('gd.done.devs', T.devs.join(', '))) : ''}</p>${tip('prof', t('gd.tip.prof'))}${tip('tray', t('gd.tip.tray'))}`;
+      <p class="note" role="status">${esc(T.name ? t('gd.done.t', T.name) : t('gd.done.t0'))}${T.devs?.length ? ' ' + esc(t('gd.done.devs', T.devs.map(([id, n]) => gdCan().find(x => x.id === id)?.name || n).join(', '))) : ''}</p>${tip('prof', t('gd.tip.prof'))}${tip('tray', t('gd.tip.tray'))}`;
   } else {
     const L = gdSteps(), i = Math.max(0, L.indexOf(s)), B = gdBody(s);
     if (!B) return;   // finished meanwhile: gdFinish drew it

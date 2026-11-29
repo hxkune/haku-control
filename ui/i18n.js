@@ -1311,7 +1311,7 @@ const STR = {
     'desc.matrix': 'Столбцы кода падают каждый в своём темпе: яркая голова (второй цвет) и гаснущий след.',
     'desc.candle': 'Тёплое живое пламя: каждое устройство мерцает само по себе. Хорошо на лампах.',
     'fx.flow': 'Течение', 'fx.caustic': 'Каустика', 'fx.bubbles': 'Пузырьки', 'fx.comet': 'Комета', 'fx.lava': 'Лава', 'fx.breathe': 'Дыхание',
-    'fx.temperature': 'Температура', 'fx.pump': 'Поток по насосу', 'fx.audio': 'Звук', 'fx.static': 'Статичный цвет', 'fx.off': 'Выключить',
+    'fx.temperature': 'Температура', 'fx.pump': 'Поток по насосу', 'fx.audio': 'Звук', 'fx.static': 'Статичный цвет', 'fx.off': 'Выключено',
     'short.flow': 'Поток по цепочке', 'short.caustic': 'Свет под водой', 'short.bubbles': 'Всплывающие огни', 'short.comet': 'Бегущий хвост',
     'short.lava': 'Плазма', 'short.breathe': 'Цвет в цвет', 'short.temperature': 'По датчику', 'short.pump': 'По насосу',
     'short.audio': 'От звука', 'short.static': 'Один цвет', 'short.off': 'Всё погасить',

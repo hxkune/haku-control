@@ -2690,7 +2690,7 @@
     const k = gdKeep(), before = profiles().map(p => p.id + p.name);
     let made = 0;
     try {
-      await fresh(); await gdSet(STATE.ext.devs, 'save');
+      await fresh(); await gdSet(STATE.ext.devs, 'save', { sticks: 2, ram_src: [0, 0] });
       ok($('#gd-name').value === gdName() && !profiles().some(p => p.name === $('#gd-name').value), 'the suggested name is taken: ' + $('#gd-name').value);
       window.mockSaveFail = 1; $('#gd-name').value = 'My setup'; $('#gd-name').focus();
       key($('#gd-name'), 'Enter'); gd('save').click(); gd('save').click(); await wait(20);
@@ -2709,6 +2709,10 @@
       ok(gdH() === t('gd.done.h') && $('#guide').textContent.includes(t('gd.done.t', 'My setup') + ' ' + t('gd.done.devs', gdCan().map(x => x.name).join(', '))) && cv('general', 'guide') === 'done', 'not done: ' + gdH());
       ok(before.every(x => profiles().some(p => p.id + p.name === x)) && profiles().length === before.length + 1, 'the profiles there were changed');
       ok(document.activeElement === $('#gd-h'), 'the focus is not on the confirmation');
+      // the names are the page's language now, not the one they were saved in ("ENE · 2 pcs" stayed English)
+      $('#lang button[data-v="ru"]').click(); updateGuide();
+      ok(gdCan().some(x => x.id === 'ram') && $('#guide').textContent.includes(t('gd.done.devs', gdCan().map(x => x.name).join(', '))) && $('#guide').textContent.includes(t('chip.pcs')) && t('chip.pcs') !== 'pcs', 'the devices not in the new language');
+      $('#lang button[data-v="en"]').click(); updateGuide();
       gd('tip-prof').click(); await wait(20);
       ok(!gd('tip-prof') && document.activeElement === gd('tip-tray'), 'the first tip not gone or the focus lost');
       gd('tip-tray').click(); await wait(20);
