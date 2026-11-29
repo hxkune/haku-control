@@ -1119,6 +1119,7 @@ body.calm .fx:not(.comm) small { transition: none; }
 .mood-tg small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .mood-tg svg { width: 14px; height: 14px; flex: none; align-self: center; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
 .mood-tg[aria-expanded="true"] svg { transform: rotate(180deg); }
+@media (max-width: 480px) { .mood-tg { flex-wrap: wrap; } .mood-tg span { flex: 1; } .mood-tg small { order: 1; flex-basis: 100%; white-space: normal; } }   /* a phone: the hint goes whole under the title, not cut to a few words */
 .mood.shut .mood-row, .mood.shut .mood-out, .mood.shut .mood-foot { display: none !important; }
 .mood-ic { color: var(--muted); font-size: 12px; transition: color .3s; }
 .mood.busy .mood-ic { color: var(--strong); animation: spin 2.4s linear infinite; }
