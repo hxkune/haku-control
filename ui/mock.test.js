@@ -2710,9 +2710,9 @@
       ok(before.every(x => profiles().some(p => p.id + p.name === x)) && profiles().length === before.length + 1, 'the profiles there were changed');
       ok(document.activeElement === $('#gd-h'), 'the focus is not on the confirmation');
       // the names are the page's language now, not the one they were saved in ("ENE · 2 pcs" stayed English)
-      $('#lang button[data-v="ru"]').click(); updateGuide();
+      $('#lang button[data-v="ru"]').click(); await wait(100);
       ok(gdCan().some(x => x.id === 'ram') && $('#guide').textContent.includes(t('gd.done.devs', gdCan().map(x => x.name).join(', '))) && $('#guide').textContent.includes(t('chip.pcs')) && t('chip.pcs') !== 'pcs', 'the devices not in the new language');
-      $('#lang button[data-v="en"]').click(); updateGuide();
+      $('#lang button[data-v="en"]').click(); await wait(100);
       gd('tip-prof').click(); await wait(20);
       ok(!gd('tip-prof') && document.activeElement === gd('tip-tray'), 'the first tip not gone or the focus lost');
       gd('tip-tray').click(); await wait(20);
