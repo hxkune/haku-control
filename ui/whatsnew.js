@@ -3,6 +3,13 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.94',
+    en: ['A Wooting keyboard lit through OpenRGB now shows as lit under Lighting in this PC, not as one to find under Devices. After a language switch, the first-run guide’s last page names your devices in the new language.',
+      'Small fixes: Home says how many devices are under haku (it used to say lit, even with the lights off); a device on its own white light says its own light; empty lists centre their buttons; on the phone the Colours from a mood hint shows whole; the lights-off timer list has a name for screen readers.'],
+    ru: ['Клавиатура Wooting, подсвеченная через OpenRGB, теперь показана в «Подсветке в этом ПК» как подсвеченная, а не как устройство, которое нужно найти в «Устройствах». После смены языка последняя страница мастера первого запуска называет устройства на новом языке.',
+      'Мелкие исправления: на главной написано, сколько устройств под haku (раньше «освещено», даже при выключенном свете); устройство на своём белом свете пишет «свой свет»; в пустых списках кнопки по центру; на телефоне подсказка «Цвета по настроению» видна целиком; у списка таймера выключения есть имя для экранного диктора.'],
+    fr: ['Un clavier Wooting éclairé par OpenRGB s’affiche maintenant comme éclairé dans Éclairage de ce PC, et non comme un appareil à trouver dans Appareils. Après un changement de langue, la dernière page du guide du premier lancement nomme vos appareils dans la nouvelle langue.',
+      'Petites corrections : l’Accueil indique combien d’appareils sont sous haku (il disait éclairés, même lumières éteintes) ; un appareil sur sa propre lumière blanche dit sa propre lumière ; les listes vides centrent leurs boutons ; sur le téléphone, l’indication Couleurs d’une ambiance s’affiche en entier ; la liste du minuteur d’extinction a un nom pour les lecteurs d’écran.'] },
   { v: '0.4.93',
     en: ['The log now records the first-run guide’s light checks: Blink, Show with light, when the evening light starts and how it ended (Put back as it was, a change in the tray or on the phone, or by itself after 45 seconds). Handy when you send a report about a lamp.'],
     ru: ['Теперь в журнал записываются проверки света в мастере первого запуска: «Мигнуть», «Показать светом», начало вечернего света и то, чем он закончился («Вернуть как было», смена в трее или на телефоне, или сам через 45 секунд). Пригодится, если пришлёте отчёт о лампе.'],
