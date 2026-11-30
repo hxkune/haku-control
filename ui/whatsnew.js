@@ -3,6 +3,16 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.95',
+    en: ['Aqua Computer QUADRO fan control is no longer beta: it is checked on a real QUADRO, writes, exit, sleep and a lost USB link included (the page says No connection, the fans keep running, and haku takes them back once the QUADRO answers). Board fan headers and iCUE LINK keep their beta mark.',
+      'Reliability: an unreadable settings file no longer resets haku to defaults, and a failed save keeps the previous file. Saving or copying a preset says when the disk refused it, with Retry. The phone page gets back on its own after a failed first connection and shows its connection state.',
+      'Small fixes: the page header no longer jumps between tabs; a pump on its own power shows only its rpm.'],
+    ru: ['Управление вентиляторами Aqua Computer QUADRO больше не beta: оно проверено на настоящем QUADRO, включая запись, выход, сон и потерю связи по USB (на странице «Нет связи», вентиляторы продолжают крутиться, а когда QUADRO снова отвечает, haku берёт их обратно). Вентиляторы на материнской плате и iCUE LINK пока остаются beta.',
+      'Надёжность: нечитаемый файл настроек больше не сбрасывает haku к значениям по умолчанию, а неудачное сохранение оставляет прежний файл. Сохранение и копирование пресета сообщает, если диск его не принял, с кнопкой «Повторить». Страница на телефоне сама восстанавливается после неудачного первого подключения и показывает состояние связи.',
+      'Мелкие исправления: заголовок страницы больше не прыгает при переходе между вкладками; помпа на своём питании показывает только обороты.'],
+    fr: ['Le pilotage des ventilateurs Aqua Computer QUADRO n’est plus en bêta : il est vérifié sur un vrai QUADRO, écriture, sortie, veille et perte du lien USB comprises (la page indique Pas de connexion, les ventilateurs continuent de tourner, et haku les reprend dès que le QUADRO répond). Les connecteurs de la carte mère et iCUE LINK gardent leur mention bêta.',
+      'Fiabilité : un fichier de paramètres illisible ne remet plus haku aux valeurs par défaut, et un enregistrement raté garde le fichier précédent. Enregistrer ou copier un préréglage indique quand le disque l’a refusé, avec Réessayer. La page du téléphone se reconnecte d’elle-même après un premier échec et affiche l’état de la connexion.',
+      'Petites corrections : l’en-tête de la page ne saute plus d’un onglet à l’autre ; une pompe sur sa propre alimentation n’affiche que ses tr/min.'] },
   { v: '0.4.94',
     en: ['A Wooting keyboard lit through OpenRGB now shows as lit under Lighting in this PC, not as one to find under Devices. After a language switch, the first-run guide’s last page names your devices in the new language.',
       'Small fixes: Home says how many devices are under haku (it used to say lit, even with the lights off); a device on its own white light says its own light; empty lists centre their buttons; on the phone the Colours from a mood hint shows whole; the lights-off timer list has a name for screen readers.'],
