@@ -959,12 +959,15 @@
     await fresh(); await fanReset();
     const F = STATE.fans, q = F.f.slice();
     const b = () => ({ b: 1, rpm: 900, pct: 40, own: 0, want: -1, out: -1, ok: 1, em: '', err: '' });
+    await fanEmit(); updateFans();
+    ok($('#fans-beta').classList.contains('hidden'), 'a QUADRO alone: no beta mark');
     F.chip = 'NCT6799D'; F.f.push(b(), Object.assign(b(), { rpm: -1, pct: null })); await fanEmit(); updateFans();
     ok($$('#fan-panel [data-live-f]').length === 6, 'tiles: ' + $$('#fan-panel [data-live-f]').length);
     const tile = $('#fan-panel [data-f="4"]').textContent, dead = $('#fan-panel [data-live-f="5"]').textContent;
     ok(tile.includes(t('fans.bch') + ' 1') && tile.includes(t('fans.asis.b')), 'the board tile: ' + tile);
     ok(dead.includes('—'), 'an unread board fan: ' + dead);
     ok($('#fans-h').textContent === 'QUADRO · NCT6799D', 'heading: ' + $('#fans-h').textContent);
+    ok(!$('#fans-beta').classList.contains('hidden'), 'board headers keep the beta mark');
     F.q = 0; delete F.link; F.f.splice(0, 4, null, null, null, null); await fanEmit(); updateFans();
     ok($$('#fan-panel [data-live-f]').length === 2 && !$('#fan-panel').classList.contains('stale'), 'without a QUADRO: ' + $$('#fan-panel [data-live-f]').length);
     ok($('#fans-h').textContent === 'NCT6799D', 'heading: ' + $('#fans-h').textContent);

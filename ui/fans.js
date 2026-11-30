@@ -480,6 +480,8 @@ function updateFans() {
   // the link down: the page stays, with the last readings marked old
   const lk = (F.f || []).some(f => f && f.lk);
   $('#fans-h').textContent = [F.q ? 'QUADRO' : '', F.chip || '', lk ? 'iCUE LINK' : ''].filter(Boolean).join(' · ');
+  // the QUADRO is checked on hardware (writes, exit, sleep, a USB drop); board headers and iCUE LINK are not yet
+  $('#fans-beta').classList.toggle('hidden', !!F.q && !F.chip && !lk);
   const qb = F.q ? '' : !F.chip && lk ? '.lk' : '.b';
   fanI18n('#fans-back', 'fans.back.all' + qb); fanI18n('#fans-note', 'fans.note' + qb);
   $('#fans-status').textContent = F.link === 0 ? t('fans.nolink', age) : F.paused ? t('fans.paused' + qb) : t('fans.on') + (age > 3 ? ' · ' + t('fans.age', age) : '');
