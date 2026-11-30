@@ -302,7 +302,7 @@ void backup_load(void *owner) {
     if (!cfg_group_end()) { say("full", 0, 0); return; }   // taken back whole: memory is as it was
     int ok = cfg_write_to(rp);
     // shortcut: for these few ms another thread's save would write the backup's settings early; a restore is rare
-    cfg_load(NULL);   // memory is the old file again until the rename
+    cfg_group_undo();   // memory as it was until the rename (not read back from the file: that can fail)
 
     // the profiles beside the ones in use
     int np = 0;

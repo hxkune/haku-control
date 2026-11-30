@@ -47,7 +47,7 @@ typedef struct {
 } sensors_t;
 
 // ---- config.c
-void        cfg_load(const wchar_t *path);
+int         cfg_load(const wchar_t *path);   // 0: not read (open or read failed), the settings in memory stay as they were
 int         cfg_changed_on_disk(void);
 const char *cfg_get(const char *section, const char *key, const char *def);
 float       cfg_getf(const char *section, const char *key, float def);
@@ -60,6 +60,7 @@ int         cfg_set_many(const char *section, const char *const *kv, int n);   /
 int         cfg_dropped(void);         // changes refused since start (the window tells about them)
 void        cfg_group_begin(void);     // many cfg_set as one change; cfg_group_end() 0: one was refused, all taken back
 int         cfg_group_end(void);
+void        cfg_group_undo(void);      // a group that went in taken back: memory as at cfg_group_begin()
 int         cfg_write_to(const wchar_t *path);   // the settings in memory, whole, to another file; 0: not written
 void        cfg_get_many(const char *section, const char *const *keys, int n, char (*vals)[256]);   // read together; "" when not there
 int         cfg_save_if_dirty(void);   // 0: the file could not be written (the old one is left as it was)
@@ -82,12 +83,14 @@ static inline int cfg_pc_only(const char *sec, const char *key) {
 }
 int         cfg_json(char *out, int cap);   // whole config as {"section":{"key":"value"}}
 void        cfg_remove_section(const char *section);
+int         cfg_replace_section(const char *section, const char *const *kv, int n);   // written now: 1; 0 not on disk, the old section back; -1 no room
 int         cfg_list_front(const char *section, const char *key, const char *item, int max);   // a recent-first list
 typedef struct { char key[64], val[256]; } cfg_item;
 int         cfg_items(const char *section, cfg_item *out, int max);      // a section's keys, copied
 int         cfg_sections(const char *prefix, char (*out)[64], int max);  // section names starting with prefix
 // a file written whole or not at all (path.new, then it replaces path); file_commit 0: not written, the old one as it was
 extern int  file_fail;   // tests only: 1 can't create, 2 write fails, 3 replace fails
+extern int  cfg_load_fail;   // tests only: 1 settings.ini can't be opened, 2 reading it fails after 3 lines
 FILE       *file_begin(const wchar_t *path, wchar_t *tmp /* MAX_PATH */);
 int         file_commit(FILE *f, const wchar_t *tmp, const wchar_t *path);
 
@@ -327,10 +330,10 @@ void  app_fx_recent(const char *id);   // a user's pick, kept for the tray (memo
 #define PRESET_MAX 32
 int   app_preset_save(int id, const char *name, const char *effect, const char *palette, const char *speed,
                       const char *brightness, const char *zones, int fx_cur,
-                      const char *const *fxkv, int nfx);   // id 0: new; returns its number, see main.c
+                      const char *const *fxkv, int nfx, int *written);   // id 0: new; returns its number, see main.c
 void  app_preset_apply(int id);
 void  app_preset_delete(int id);
-int   app_preset_copy(int src, const char *name);   // a new number with every key of src; 0: none free, -1: the settings file is full
+int   app_preset_copy(int src, const char *name, int *written);   // a new number with every key of src; 0: none free, -1: the settings file is full
 #define PROFILE_MAX 16
 int   app_profile_save(int id, const char *name);   // id 0: new, from the setup as it is now; see main.c
 void  app_profile_apply(int id);
@@ -340,7 +343,6 @@ int   app_profile_dup(int src, const char *name);   // a copy of profile src; re
 void  ui_refresh_state(void);   // the open window gets the whole state (settings included) again
 void  app_set_brightness(float b, int save_now);
 void  app_set_fans(const char *const *kv, int n);   // key, value pairs written as one change
-int   app_draft_save(const char *sec, const char *const *kv, int n);   // a constructor draft's whole section; 0: not on disk, taken back out, -1: no room
 int   app_comp_apply(const char *const *kv, int n);   // the constructor's [custom] keys as one change; 0: not written to disk, -1: no room, not taken, -3: a new track without Pro
 int   comp_tracks_ok(const char *const *kv, int n);   // 0: a track (t1..t8) among these pairs that is new and Pro is off
 // the constructor's scenes ("cscene.", 8) and layer groups ("cgroup.", 16): n, or -1 not understood, -2 no room,

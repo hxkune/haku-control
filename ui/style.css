@@ -305,6 +305,8 @@ header h1 { font: 600 30px var(--display); letter-spacing: -.01em; }
 .fx.preset .num-i { margin-left: auto; }
 .fx.preset:hover .pmenu, .fx.preset.on .pmenu { opacity: 1; }
 .fx.preset .pmenu:hover { color: var(--strong); }
+.fx .pfail { display: block; font-size: 11px; margin-top: 4px; color: var(--bad, #e5484d); }
+.fx .pretry { font-style: normal; text-decoration: underline; cursor: pointer; }
 .fx.add { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; border-style: dashed; background-color: transparent; }
 .fx.add .plus { font: 300 22px/1 var(--display); color: var(--muted); margin-bottom: 6px; transition: color .15s, transform .2s; }
 .fx.add:hover .plus { color: var(--strong); transform: rotate(90deg); }

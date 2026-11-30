@@ -1147,11 +1147,13 @@ function buildEffects() {
   // own presets, then the + tile that makes a new one
   if (FX_TAB === 'presets') presets().forEach(P => {
     const b = document.createElement('button');
-    b.className = 'fx preset'; b.dataset.preset = P.id;
+    const bad = PSAVE.has(P.id);
+    b.className = 'fx preset' + (bad ? ' unsaved' : ''); b.dataset.preset = P.id;
     const sub = [fxName(P.effect)].concat(P.bri ? [P.bri + '%'] : [], P.zones ? [t('preset.sub.zones')] : []).join(' · ');
-    b.innerHTML = `<div class="top"><b>${esc(P.name)}</b><i class="pmenu" title="${t('preset.edit')}">···</i></div><small>${esc(sub)}</small><canvas></canvas>`;
+    b.innerHTML = `<div class="top"><b>${esc(P.name)}</b><i class="pmenu" title="${t('preset.edit')}">···</i></div><small>${esc(sub)}</small>${bad ? `<span class="pfail" role="status">${t('preset.unsaved')} · <i class="pretry">${t(PRETRY ? 'preset.retrying' : 'preset.retry')}</i></span>` : ''}<canvas></canvas>`;
     b.addEventListener('click', e => {
       if (e.target.closest('.pmenu')) { presetDialog(P.id); return; }
+      if (e.target.closest('.pretry')) { if (!PRETRY) { PRETRY = 1; send({ cmd: 'save_retry' }); e.target.closest('.pretry').textContent = t('preset.retrying'); } return; }
       S.effect = P.effect; setCfgLocal('general', 'preset', String(P.id));
       if (P.palette) setCfgLocal(P.effect, 'palette', P.palette);
       if (P.speed) setCfgLocal(P.effect, 'speed', P.speed);
@@ -1194,6 +1196,20 @@ function presets() {
     const c = S.cfg[m[0]];
     return { id: +m[1], name: c.name || 'Preset ' + m[1], effect: c.effect, palette: c.palette || '', speed: c.speed || '', bri: c.brightness || '', zones: c.zones === '1' };
   }).sort((a, b) => a.id - b.id);
+}
+// presets made or copied whose write to disk failed (preset_done err 'save'): they are in memory under their number
+// until a write goes through (S.unsaved 0). Retry is save_retry: the same settings written again, never a second preset.
+// A full settings file ('cap') keeps its own handling (Home's row from cfg_full)
+const PSAVE = new Set();
+let PRETRY = 0;
+function presetDone(m) {
+  if (!m.id || (m.err && m.err !== 'save')) return;
+  if (m.err) PSAVE.add(+m.id); else PSAVE.delete(+m.id);
+  if (FX_TAB === 'presets') buildEffects();
+}
+function presetSaved() {   // each state: once memory is the disk again, nothing is left to retry
+  if (PSAVE.size && !S.unsaved) PSAVE.clear(); else if (!PRETRY) return;
+  PRETRY = 0; if (FX_TAB === 'presets') buildEffects();
 }
 // the preset that is showing: [general] preset, while its effect is the current one
 function activePreset() {
@@ -7323,7 +7339,7 @@ function applyStatus(m) {
   const effectChanged = m.effect !== S.effect;
   Object.assign(S, m);
   S.ext = S.ext || { devs: [], found: [], kinds: [], scanning: 0 };
-  profErrCheck();
+  profErrCheck(); presetSaved();
   const sig = JSON.stringify(S.ext.devs.map(d => [d.id, d.leds, d.enabled, d.per_led, d.name, d.type, d.zones, d.same, d.held, d.cap >= 3]));
   if (!dragging) { setRange($('#bright'), S.brightness); $('#bright-val').textContent = S.brightness + '%'; }
   if (effectChanged) { markEffect(); renderEffectSide(); } else updateFxState();
@@ -7345,6 +7361,7 @@ if (wv) wv.addEventListener('message', e => {
   else if (m.type === 'tryx_built') { if (TXB?.wait?.req === m.req) TXB.wait.done(m); }
   else if (m.type === 'comp_done') cmpDone(m);
   else if (m.type === 'draft_done') draftDone(m);
+  else if (m.type === 'preset_done') presetDone(m);
   else if (m.type === 'scene_done' || m.type === 'group_done') scDone(m);
   else if (m.type === 'rule_done') rulesDone(m);
   else if (m.type === 'lcd_done') lcdDone(m);

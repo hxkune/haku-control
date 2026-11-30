@@ -67,7 +67,7 @@ window.chrome = { webview: {
     // config.c full (window.mockCfgFull = 1): what adds lines is refused whole and counted in cfg_full (comp_apply, draft_save,
     // preset_save and preset_copy here); the page is told by the reply's err 'cap' or by the count
     const full = window.mockCfgFull && ['comp_apply', 'draft_save', 'preset_save', 'preset_copy'].includes(o.cmd);
-    if (full) { STATE.cfg_full++; if (o.cmd.startsWith('preset')) { setTimeout(() => emit(STATE), 30); return; } }
+    if (full) { STATE.cfg_full++; if (o.cmd.startsWith('preset')) { setTimeout(() => { emit(STATE); emit({ type: 'preset_done', op: o.cmd.slice(7), req: o.req || '', id: 0, err: 'cap' }); }, 30); return; } }
     // main.c app_comp_apply: the 20 lines (l1..8, k1..3, t1..8, sc) into [custom] at once; window.mockCompFail = 'bad' | 'save' | 'silent'
     if (o.cmd === 'comp_apply') { const no = window.mockCompFail, kv = String(o.kv).split('\n').map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]);
       const keys = Array.from({ length: 8 }, (_, i) => 'l' + (i + 1)).concat(['k1', 'k2', 'k3'], Array.from({ length: 8 }, (_, i) => 't' + (i + 1)), ['sc']);
@@ -217,16 +217,21 @@ window.chrome = { webview: {
     if (o.cmd === 'fans_set') o.kv.split('\n').forEach(l => { const e = l.indexOf('='); fanMode(l.slice(0, e), l.slice(e + 1)); });
     if (['effect', 'brightness', 'preset', 'profile', 'power'].includes(o.cmd)) STATE.preview = '';
     if (o.cmd === 'effect') STATE.effect = G.effect = o.id;
+    // ui_web.cpp post_preset_done: made in memory, then written (window.mockSaveFail = 1: the disk refuses, err 'save', unsaved)
+    const presetDone = (op, id) => { const err = !id ? 'full' : window.mockSaveFail ? 'save' : ''; if (err === 'save') STATE.unsaved = 1;
+      setTimeout(() => { emit(STATE); emit({ type: 'preset_done', op, req: o.req || '', id, err }); }, 30); };
     // main.c app_preset_save: id 0 takes the first free slot (never one in use); a new preset carries the effect's settings as fx.*
     if (o.cmd === 'preset_save') { let id = +o.id; if (!id) { id = 1; while (C['preset.' + id] && C['preset.' + id].name) id++; }
+      if (id > 32) { presetDone('save', 0); return; }
       const e = o.effect || STATE.effect, p = { name: o.name, effect: e, palette: o.palette || '', speed: o.speed || '', fx: '1' };
       if (o.brightness) p.brightness = o.brightness;
       if (o.fxkv) o.fxkv.split('\n').forEach(l => { const q = l.indexOf('='); if (q > 0 && l.slice(q + 1) !== '') p['fx.' + l.slice(0, q)] = l.slice(q + 1); });   // the constructor's draft
       else Object.entries(C[e] || {}).forEach(([k, v]) => { if (v !== '' && k !== 'palette' && k !== 'speed') p['fx.' + k] = v; });
-      C['preset.' + id] = p; if (o.apply === '1') { G.preset = String(id); STATE.effect = G.effect = e; } setTimeout(() => emit(STATE), 30); }
+      C['preset.' + id] = p; if (o.apply === '1') { G.preset = String(id); STATE.effect = G.effect = e; } presetDone('save', id); }
     // main.c app_preset_copy / app_preset_delete
-    if (o.cmd === 'preset_copy' && C['preset.' + o.id]) { let id = 1; while (C['preset.' + id] && C['preset.' + id].effect) id++;
-      if (id <= 32) { C['preset.' + id] = { ...C['preset.' + o.id], name: o.name || C['preset.' + o.id].name }; setTimeout(() => emit(STATE), 30); } }
+    if (o.cmd === 'preset_copy') { let id = 1; while (C['preset.' + id] && C['preset.' + id].effect) id++;
+      if (!C['preset.' + o.id] || id > 32) id = 0; else C['preset.' + id] = { ...C['preset.' + o.id], name: o.name || C['preset.' + o.id].name };
+      presetDone('copy', id); }
     if (o.cmd === 'preset_delete') { delete C['preset.' + o.id]; if (G.preset === String(o.id)) G.preset = ''; setTimeout(() => emit(STATE), 30); }
     if (o.cmd === 'brightness') STATE.brightness = +o.v;
     if (o.cmd === 'get') setTimeout(() => emit(STATE), 30);

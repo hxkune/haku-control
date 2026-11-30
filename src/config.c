@@ -30,28 +30,58 @@ static FILETIME file_time(void) {
 
 const wchar_t *cfg_path(void) { return path_w; }
 
-void cfg_load(const wchar_t *p) {
+// A load is read beside memory and only a whole read replaces it: a file that can't be opened or fails part way leaves
+// the settings in memory (and what of them is still unsaved) as they were. Until a load goes through again they are
+// not written over a file that changed since memory last matched it (the start, an edit by hand, a restore): memory
+// would put back what that file no longer has. No file at all is a first start: empty settings, nothing lost.
+static char next[MAX_LINES][LINE_LEN];
+static int  load_failed;   // the last load did not go through
+int cfg_load_fail;         // tests only: 1 the file can't be opened, 2 reading it fails after 3 lines
+// called with the lock held; releases it
+static int load_fail(const wchar_t *p, const char *how) {
+    // a path given is a start: nothing in memory came from this file, so nothing may go over it until it reads
+    if (p) { nlines = 0; dirty = 0; memset(&last_write, 0, sizeof(last_write)); }
+    if (!load_failed) logf_("settings: settings.ini %s; the settings in memory stay, it is not written over until it reads", how);
+    load_failed = 1;
+    ReleaseSRWLockExclusive(&lock);
+    return 0;
+}
+int cfg_load(const wchar_t *p) {
     AcquireSRWLockExclusive(&lock);
     if (p) wcsncpy_s(path_w, MAX_PATH, p, _TRUNCATE);
-    nlines = 0; dirty = save_bad = load_bad = 0;   // memory is the file again
-    FILE *f = _wfopen(path_w, L"rb");
-    if (!f) { ReleaseSRWLockExclusive(&lock); return; }
+    FILE *f = cfg_load_fail == 1 ? NULL : _wfopen(path_w, L"rb");
+    if (!f) {
+        DWORD a = GetFileAttributesW(path_w), e = GetLastError();
+        if (a == INVALID_FILE_ATTRIBUTES && (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND)) {
+            nlines = 0; dirty = save_bad = load_bad = load_failed = 0; last_write = file_time();
+            ReleaseSRWLockExclusive(&lock);
+            return 1;
+        }
+        return load_fail(p, "can't be opened");
+    }
     char buf[LINE_LEN + 5];   // the longest line cfg_set writes (LINE_LEN - 1), its CR LF and a BOM
-    while (nlines < MAX_LINES && fgets(buf, sizeof(buf), f)) {
+    int n_ = 0, bad = 0, err = 0;
+    while (n_ < MAX_LINES && fgets(buf, sizeof(buf), f)) {
+        if (cfg_load_fail == 2 && n_ == 3) { err = 1; break; }
         size_t n = strlen(buf);
-        if (n == sizeof(buf) - 1 && buf[n - 1] != '\n') load_bad = 1;   // the rest of this line would read as a line of its own
+        if (n == sizeof(buf) - 1 && buf[n - 1] != '\n') bad = 1;   // the rest of this line would read as a line of its own
         while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
         // strip UTF-8 BOM on the first line
         char *s = buf;
-        if (nlines == 0 && (unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF) s += 3;
-        if (strlen(s) >= LINE_LEN) { load_bad = 1; s[LINE_LEN - 1] = 0; }   // never cut silently: the file stays as it is
-        strcpy_s(lines[nlines++], LINE_LEN, s);
+        if (n_ == 0 && (unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF) s += 3;
+        if (strlen(s) >= LINE_LEN) { bad = 1; s[LINE_LEN - 1] = 0; }   // never cut silently: the file stays as it is
+        strcpy_s(next[n_++], LINE_LEN, s);
     }
-    if (nlines == MAX_LINES && fgets(buf, sizeof(buf), f)) load_bad = 1;
+    if (!err && n_ == MAX_LINES && fgets(buf, sizeof(buf), f)) bad = 1;
+    if (ferror(f)) err = 1;   // fgets ends the same way on an error as at the end: only this tells them apart
     fclose(f);
+    if (err) return load_fail(p, "failed to read part way");
+    memcpy(lines, next, (size_t)n_ * LINE_LEN); nlines = n_;
+    dirty = save_bad = load_failed = 0; load_bad = bad;   // memory is the file again
     if (load_bad) logf_("settings: the file has a line past %d bytes or more than %d lines; it is left as it is, changes are not saved", LINE_LEN - 1, MAX_LINES);
     last_write = file_time();
     ReleaseSRWLockExclusive(&lock);
+    return 1;
 }
 
 int cfg_changed_on_disk(void) {
@@ -168,8 +198,9 @@ static int write_lines(const wchar_t *p) {
 }
 
 // 0: not saved
+static int stale(void) { FILETIME t = file_time(); return load_failed && CompareFileTime(&t, &last_write) != 0; }
 static int save(void) {
-    if (load_bad || !write_lines(path_w)) return 0;
+    if (load_bad || stale() || !write_lines(path_w)) return 0;
     last_write = file_time();
     return 1;
 }
@@ -177,7 +208,7 @@ static int save(void) {
 // the settings in memory, whole, to another file (a restore stages them there); 0: not written
 int cfg_write_to(const wchar_t *p) {
     AcquireSRWLockShared(&lock);
-    int ok = write_lines(p);
+    int ok = !stale() && write_lines(p);   // memory without the file's latest is not a whole set of settings
     ReleaseSRWLockShared(&lock);
     return ok;
 }
@@ -246,6 +277,12 @@ int cfg_group_end(void) {
     if (!ok) { memcpy(lines, snap, (size_t)snap_n * LINE_LEN); nlines = snap_n; dirty = snap_dirty; }
     ReleaseSRWLockExclusive(&lock);
     return ok;
+}
+// a group that went in taken back after all (a restore only stages its settings): memory as at cfg_group_begin()
+void cfg_group_undo(void) {
+    AcquireSRWLockExclusive(&lock);
+    memcpy(lines, snap, (size_t)snap_n * LINE_LEN); nlines = snap_n; dirty = snap_dirty;
+    ReleaseSRWLockExclusive(&lock);
 }
 
 // [section] key as a comma list with item first, the same item (any case) not twice, at most max items (and what fits
@@ -359,6 +396,24 @@ int cfg_save_if_dirty(void) {
 }
 
 int cfg_unsaved(void) { return save_bad && dirty; }
+
+// [section] as these n pairs (n 0 clears it), one change written to disk now: 1 written, -1 it does not fit the file
+// (nothing changed), 0 not written: the section goes back to what it was, so the next save of anything else still has
+// the old one the disk has (a draft written over must not be lost to a write that failed)
+// shortcut: the old section's first 48 keys and no comments come back, drafts have 22; more if a section ever grows
+int cfg_replace_section(const char *section, const char *const *kv, int n) {
+    cfg_item old[48]; const char *p[96];
+    int m = cfg_items(section, old, 48);
+    cfg_group_begin();
+    cfg_remove_section(section);
+    if (n) cfg_set_many(section, kv, n);
+    if (!cfg_group_end()) return -1;
+    if (cfg_save_if_dirty()) return 1;
+    for (int i = 0; i < m; i++) { p[2 * i] = old[i].key; p[2 * i + 1] = old[i].val; }
+    cfg_remove_section(section);
+    if (m) cfg_set_many(section, p, m);
+    return 0;
+}
 
 void cfg_set_and_save(const char *section, const char *key, const char *value) {
     cfg_set(section, key, value);

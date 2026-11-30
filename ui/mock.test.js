@@ -1891,6 +1891,37 @@
     } finally { window.mockCfgFull = 0; HOME.cfgOk = STATE.cfg_full; updateHome(); }
   });
 
+  test('presets: made or copied while the disk refuses, the card says so; Retry writes that same one again, never a second; a full file stays its own', async () => {
+    await fresh(); showTab('effects'); fxTab('presets'); await wait(40);
+    const card = id => $(`#fx-grid [data-preset="${id}"]`), n0 = presets().length, keep = JSON.parse(JSON.stringify(STATE.cfg)), U = STATE.unsaved;
+    const named = n => presets().filter(p => p.name === n), cname = t('preset.copy.name', 'Disk test');
+    try {
+      window.mockSaveFail = 1;
+      presetDialog(0); await wait(40); $('#pdlg-name').value = 'Disk test'; $('#pdlg-form').requestSubmit(); await wait(150);
+      const A = named('Disk test')[0];
+      ok(A && presets().length === n0 + 1 && S.unsaved === 1, 'not made in memory: ' + JSON.stringify(A) + ' ' + S.unsaved);
+      let f = card(A.id).querySelector('.pfail');
+      ok(f && f.textContent.includes(t('preset.unsaved')) && f.querySelector('.pretry').textContent === t('preset.retry') && f.getAttribute('role') === 'status', 'no disk state on the new card: ' + card(A.id).innerHTML);
+      presetDialog(A.id); await wait(40); $('#pdlg-copy').click(); await wait(150);
+      const B = named(cname)[0];
+      ok(B && B.id !== A.id && presets().length === n0 + 2 && card(B.id).querySelector('.pfail'), 'the copy not marked: ' + JSON.stringify(B));
+      ok($$('#fx-grid .pfail').length === 2, 'only the two not written are marked: ' + $$('#fx-grid .pfail').length);
+      sent.length = 0; card(A.id).querySelector('.pretry').click(); await wait(5);
+      ok(card(A.id).querySelector('.pretry').textContent === t('preset.retrying'), 'Retry gives no sign it is trying');
+      card(A.id).querySelector('.pretry').click(); await wait(150);
+      ok(sent.filter(o => o.cmd === 'save_retry').length === 1 && !sent.some(o => /^preset/.test(o.cmd)), 'Retry sent: ' + JSON.stringify(sent));
+      ok(card(A.id).querySelector('.pfail') && card(A.id).querySelector('.pretry').textContent === t('preset.retry') && card(B.id).querySelector('.pfail'), 'a Retry that failed again: the state must stay, offered again');
+      window.mockSaveFail = 0; sent.length = 0;
+      card(B.id).querySelector('.pretry').click(); await wait(150);
+      ok(!$('#fx-grid .pfail') && S.unsaved === 0, 'written, still marked: ' + $$('#fx-grid .pfail').length);
+      ok(presets().length === n0 + 2 && named('Disk test').length === 1 && named(cname).length === 1 && named('Disk test')[0].id === A.id && named(cname)[0].id === B.id, 'Retry made another: ' + JSON.stringify(presets().map(p => [p.id, p.name])));
+      ok(sent.filter(o => o.cmd === 'save_retry').length === 1 && !sent.some(o => /^preset/.test(o.cmd)), 'second Retry sent: ' + JSON.stringify(sent));
+      window.mockCfgFull = 1; presetDialog(0); await wait(40); $('#pdlg-name').value = 'Full test'; $('#pdlg-form').requestSubmit(); await wait(150);
+      ok(!named('Full test').length && !$('#fx-grid .pfail'), 'a full settings file shown as a failed write');
+      ok(['en', 'ru', 'fr'].every(l => ['preset.unsaved', 'preset.retry', 'preset.retrying'].every(k => STR[l][k])), 'a language misses the preset write texts');
+    } finally { window.mockSaveFail = 0; window.mockCfgFull = 0; HOME.cfgOk = STATE.cfg_full; STATE.cfg = keep; STATE.unsaved = U; PSAVE.clear(); emit(STATE); await wait(80); }
+  });
+
   test('home: a failed save, a failed profile and fans not given back are listed with their own action; one cause is one row; fixed ones go', async () => {
     await fresh(); showTab('home');
     const rows = () => [...$$('#home-attn-list .found-row')], find = s => rows().find(r => r.textContent.includes(s));

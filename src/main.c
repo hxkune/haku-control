@@ -122,6 +122,7 @@ static const char default_ini[] =
 // ---- shared state
 static CRITICAL_SECTION cs;
 static volatile LONG running = 1, need_reinit, need_reload;
+static int cfg_start_unread;   // settings.ini was there but could not be read at start
 static int      cur_effect;
 static float    brightness = 1.0f;
 static volatile LONG cfg_gen;         // bumps on every settings change (the Nanoleaf loop is baked again)
@@ -341,8 +342,9 @@ static void build_scene(void) {
     EnterCriticalSection(&cs); scene = s; memcpy(scene_unit, unit, sizeof(unit)); LeaveCriticalSection(&cs);
 }
 
-static void load_config(void) {
-    cfg_load(NULL);
+// 0: the file was not read; the settings in memory (and what the lights run) stay as they were
+static int load_config(void) {
+    if (!cfg_load(NULL)) return 0;
     EnterCriticalSection(&cs);
     cur_effect = effect_index(cfg_get("general", "effect", "flow"));
     prev_effect = effect_index(cfg_get("general", "prev", "flow"));   // what turning on brings back, also after a restart
@@ -354,6 +356,7 @@ static void load_config(void) {
     effects_reset();
     LeaveCriticalSection(&cs);
     build_scene();
+    return 1;
 }
 
 // ---- threads
@@ -430,11 +433,14 @@ static unsigned __stdcall render_thread(void *p) {
         if (nano_layout_changed() | lights_changed() | ext_layout_changed()) { test_zone = -1; pv_stop("devices changed"); build_scene(); ui_refresh(); }
         if (InterlockedExchange(&need_reload, 0) ||
             (GetTickCount() - last_cfg_check > 1000 && (last_cfg_check = GetTickCount(), cfg_changed_on_disk()))) {
+            static int unread;   // a load failed: the next one that goes through brings back all the rest too
             own_apply();
-            load_config();
-            InterlockedIncrement(&cfg_gen);
-            logf_("config reloaded, effect=%s", g_effects[cur_effect].id);
-            PostMessageW(hwnd, WM_REHOTKEY, 0, 0);
+            if (load_config()) {
+                InterlockedIncrement(&cfg_gen);
+                logf_("config reloaded, effect=%s", g_effects[cur_effect].id);
+                PostMessageW(hwnd, WM_REHOTKEY, 0, 0);
+                if (unread || cfg_start_unread) { unread = cfg_start_unread = 0; app_reload_all(); }
+            } else unread = 1;
         }
 
         QueryPerformanceCounter(&now);
@@ -712,9 +718,10 @@ static int palette_ok(const char *s) {
 // saved before, anything else drops them. fx_cur: the effect's settings as they are now even over an edited preset of
 // the same effect (the constructor saves what is on screen). fxkv (nfx key, value pairs, nfx -1: none): the effect's
 // settings given, a constructor's draft not applied. Returns the preset's number (0: all PRESET_MAX are taken,
-// -1: the settings file is full, nothing changed).
+// -1: the settings file is full, nothing changed). *written: 1 on disk, 0 only in memory (the write failed: it goes with
+// the next write that goes through, Retry is save_retry; the number stays the same).
 int app_preset_save(int id, const char *name, const char *effect, const char *palette, const char *speed,
-                    const char *bri, const char *zones, int fx_cur, const char *const *fxkv, int nfx) {
+                    const char *bri, const char *zones, int fx_cur, const char *const *fxkv, int nfx, int *written) {
     char sec[24];
     if (id <= 0 || id > PRESET_MAX) {   // a new one: the first free number
         id = 0;
@@ -783,8 +790,10 @@ int app_preset_save(int id, const char *name, const char *effect, const char *pa
             }
     }
     if (!cfg_group_end()) { logf_("preset %d not saved: the settings file is full, nothing changed", id); return -1; }
-    cfg_save_if_dirty();
-    logf_("preset %d saved: %s (%s)%s%s", id, nm, eff, with_bri ? ", brightness" : "", with_zones ? ", device colours" : "");
+    int w = cfg_save_if_dirty();
+    if (written) *written = w;
+    logf_("preset %d %s: %s (%s)%s%s", id, w ? "saved" : "made, but NOT written to disk (kept in memory until a write goes through)",
+          nm, eff, with_bri ? ", brightness" : "", with_zones ? ", device colours" : "");
     return id;
 }
 
@@ -836,8 +845,8 @@ void app_preset_apply(int id) {
 
 // a copy of a preset under the first free number: every key as it is (the effect's settings, a constructor's layers,
 // the devices' own colours), a new name; not applied. Returns the new number (0: no such preset, or all are taken;
-// -1: the settings file is full, nothing changed)
-int app_preset_copy(int src, const char *name) {
+// -1: the settings file is full, nothing changed). *written as in app_preset_save
+int app_preset_copy(int src, const char *name, int *written) {
     char from[24], sec[24];
     snprintf(from, sizeof(from), "preset.%d", src);
     if (src <= 0 || src > PRESET_MAX || !cfg_get(from, "effect", NULL)) return 0;
@@ -853,8 +862,9 @@ int app_preset_copy(int src, const char *name) {
     for (int i = 0; i < n; i++) cfg_set(sec, it[i].key, it[i].val);
     cfg_set(sec, "name", nm);
     if (!cfg_group_end()) { logf_("preset %d not copied: the settings file is full, nothing changed", src); return -1; }
-    cfg_save_if_dirty();
-    logf_("preset %d copied to %d", src, id);
+    int w = cfg_save_if_dirty();
+    if (written) *written = w;
+    logf_(w ? "preset %d copied to %d" : "preset %d copied to %d, but NOT written to disk (kept in memory until a write goes through)", src, id);
     return id;
 }
 
@@ -1395,19 +1405,6 @@ int app_comp_apply(const char *const *kv, int n) {
     if (cfg_set_many("custom", kv, n) != CFG_OK) return -1;
     app_config_changed(0);
     return cfg_save_if_dirty();
-}
-
-// a constructor draft's section ([cdraft.N], [crecover]) as these n pairs, n 0 clears it, written to disk now: 1 written.
-// One not written is taken back out, so the page is never told of a draft the disk lacks (a recovery copy's older
-// version may stay on disk until the next write). -1: it does not fit the settings file, the old one stays as it was
-int app_draft_save(const char *sec, const char *const *kv, int n) {
-    cfg_group_begin();
-    cfg_remove_section(sec);
-    if (n) cfg_set_many(sec, kv, n);
-    if (!cfg_group_end()) return -1;
-    if (cfg_save_if_dirty()) return 1;
-    if (n) cfg_remove_section(sec);
-    return 0;
 }
 
 // ---- the constructor's keyframes, scenes [cscene.1..8] (played in turn when [custom] sc=1) and layer groups
@@ -2042,7 +2039,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     { SYSTEMTIME t; GetLocalTime(&t); logf_("haku control %s, started %04d-%02d-%02d", HAKU_VER_STR, t.wYear, t.wMonth, t.wDay); }
     SetUnhandledExceptionFilter(on_crash); signal(SIGABRT, on_abort);
     app_data_path(L"settings.ini", p);
-    if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) {
+    // only a first start: a settings.ini that is there but can't be read now (another program holds it) is never replaced
+    if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND) {
         FILE *f = _wfopen(p, L"wb"); if (f) { fwrite(default_ini, 1, sizeof(default_ini) - 1, f); fclose(f); }
     }
 
@@ -2050,7 +2048,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     timeBeginPeriod(1);   // 1 ms timer: SMBus waits and frame pacing
     SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
 
-    cfg_load(p);
+    // a held file is mostly let go in a moment (a virus scan, a sync); after that the app runs on what it has, writes
+    // nothing over the file, and the render thread's check reads it as soon as it can
+    int cfg_ok = cfg_load(p);
+    for (int k = 0; !cfg_ok && k < 20; k++) { Sleep(250); cfg_ok = cfg_load(NULL); }
+    cfg_start_unread = !cfg_ok;
     backup_recover();   // a restore cut off part way: finished or taken back before anything reads the settings
     prof_keep = profile_key; prof_check();
     if (policy_blocked(blocked_msg, sizeof(blocked_msg), blocked_url, sizeof(blocked_url))) {   // before any device is touched

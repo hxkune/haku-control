@@ -199,6 +199,17 @@ static bool other_profile(const std::string &p, const char *sec, const char *key
     return !p.empty() && atoi(p.c_str()) != cfg_geti("general", "profile", 0) && (!sec || (prof_keep && prof_keep(sec, key)));
 }
 
+// preset_save / preset_copy answered: id its number (0 none), err '' on disk | 'save' made, only in memory (the page
+// offers Retry, save_retry: the same number, never a second one) | 'cap' the settings file is full | 'full' no number free
+static void post_preset_done(const std::string &js, const char *op, int id, int written) {
+    std::string req = field(js, "req");
+    for (char &c : req) if (!isdigit((unsigned char)c)) c = '0';
+    if (req.size() > 12) req.resize(12);
+    const char *err = id < 0 ? "cap" : !id ? "full" : written ? "" : "save";
+    char b[128]; snprintf(b, sizeof(b), "{\"type\":\"preset_done\",\"op\":\"%s\",\"req\":\"%s\",\"id\":%d,\"err\":\"%s\"}", op, req.c_str(), id > 0 ? id : 0, err);
+    post(b);
+}
+
 static void on_message(const std::string &js) {
     std::string cmd = field(js, "cmd");
     if (cmd == "hello") { page_ready = true; send_state(); post_focus(GetForegroundWindow() == wnd); post_go(); }
@@ -252,7 +263,7 @@ static void on_message(const std::string &js) {
             if (slot.empty()) while (++n <= 16) { snprintf(sec, sizeof(sec), "cdraft.%d", n); if (!cfg_get(sec, "at", "")[0]) break; }
             for (const std::string &x : part) p.push_back(x.c_str());
             if (n > 16) err = "full";
-            else if (int r = app_draft_save(sec, p.data(), (int)p.size() / 2); r <= 0) err = r < 0 ? "cap" : "save";
+            else if (int r = cfg_replace_section(sec, p.data(), (int)p.size() / 2); r <= 0) err = r < 0 ? "cap" : "save";
             if (!err.empty()) n = 0;
         }
         post_state();
@@ -329,14 +340,19 @@ static void on_message(const std::string &js) {
         if (has && !kv_lines(fxkv, 64, part)) { post_state(); return; }
         for (const std::string &x : part) p.push_back(x.c_str());
         if (has && !comp_tracks_ok(p.data(), (int)p.size() / 2)) { post_state(); return; }   // a draft's new keyframes: Pro
-        int id = app_preset_save(atoi(field(js, "id").c_str()), field(js, "name").c_str(), field(js, "effect").c_str(),
-                                 field(js, "palette").c_str(), field(js, "speed").c_str(), bri.c_str(), field(js, "zones").c_str(),
-                                 field(js, "fx") == "cur", p.data(), has ? (int)p.size() / 2 : -1);
+        int w = 0, id = app_preset_save(atoi(field(js, "id").c_str()), field(js, "name").c_str(), field(js, "effect").c_str(),
+                                        field(js, "palette").c_str(), field(js, "speed").c_str(), bri.c_str(), field(js, "zones").c_str(),
+                                        field(js, "fx") == "cur", p.data(), has ? (int)p.size() / 2 : -1, &w);
         if (id > 0 && field(js, "apply") == "1") app_preset_apply(id);   // shows what was just made
         post_state();
+        post_preset_done(js, "save", id, w);
     }
     else if (cmd == "preset_delete") { app_preset_delete(atoi(field(js, "id").c_str())); post_state(); }
-    else if (cmd == "preset_copy") { app_preset_copy(atoi(field(js, "id").c_str()), field(js, "name").c_str()); post_state(); }
+    else if (cmd == "preset_copy") {
+        int w = 0, id = app_preset_copy(atoi(field(js, "id").c_str()), field(js, "name").c_str(), &w);
+        post_state();
+        post_preset_done(js, "copy", id, w);
+    }
     else if (cmd == "profile") { app_profile_apply(atoi(field(js, "id").c_str())); post_state(); }
     else if (cmd == "profile_save") { app_profile_save(atoi(field(js, "id").c_str()), field(js, "name").c_str()); post_state(); }
     else if (cmd == "profile_app") { profile_app_pick(atoi(field(js, "id").c_str())); post_state(); }
@@ -435,7 +451,10 @@ static void on_message(const std::string &js) {
     else if (cmd == "pro_key") { pro_set_key(field(js, "key").c_str()); post_status(); }
     else if (cmd == "ref_join") { pro_ref_join(); post_status(); }   // "Get my invite link": this window only, not the phone
     else if (cmd == "diag") { diag_save(); post_status(); }
-    else if (cmd == "save_retry") { cfg_save_if_dirty(); post_status(); }   // Home's "Save again" after a failed write
+    else if (cmd == "save_retry") {   // Home's "Save again" and a preset's Retry after a failed write: the same settings, nothing made again
+        if (cfg_unsaved()) logf_(cfg_save_if_dirty() ? "settings: written on Retry" : "settings: Retry failed, the changes are still only in memory");
+        post_status();
+    }
     else if (cmd == "report_seen") diag_fixed_seen(field(js, "id").c_str());
     else if (cmd == "report") { diag_report(field(js, "text").c_str(), field(js, "contact").c_str(), field(js, "install").c_str(), field(js, "attach") != "0"); post_status(); }
     else if (cmd == "update_install") { update_install(); post_status(); }

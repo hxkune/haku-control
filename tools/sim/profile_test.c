@@ -39,6 +39,14 @@ static void start(const char *ini) {
 }
 static void reload(void) { cfg_load(NULL); }
 
+// a section's lines as one string, to compare it whole (layers, knobs, tracks), not just its name
+static const char *section(const char *sec) {
+    static char b[4096]; cfg_item it[48]; int n = cfg_items(sec, it, 48);
+    b[0] = 0;
+    for (int i = 0; i < n; i++) { strcat_s(b, sizeof(b), it[i].key); strcat_s(b, sizeof(b), "="); strcat_s(b, sizeof(b), it[i].val); strcat_s(b, sizeof(b), "\n"); }
+    return b;
+}
+
 static const char *BASE =
     "[general]\r\neffect=flow\r\nbrightness=80\r\nprofile=1\r\n[profile.1]\r\nname=Day\r\n[profile.2]\r\nname=Night\r\n"
     "[dev.1]\r\nkind=wled\r\nenabled=1\r\n[flow]\r\nspeed=5\r\n";
@@ -164,6 +172,103 @@ int main(void) {
     CHECK(cfg_unsaved(), "a failed write is reported as unsaved");
     file_fail = 0;
     CHECK(cfg_save_if_dirty() && strstr(get(L"settings.ini"), "speed=1") && !cfg_unsaved(), "and saved on the next try, no longer reported");
+
+    // ---- a load that fails (the file held, a read error part way) keeps the settings in memory and the file whole
+    static const char *TWO = "[general]\r\neffect=flow\r\nbrightness=80\r\nprofile=2\r\n[profile.1]\r\nname=Day\r\n[profile.2]\r\nname=Night\r\n"
+                             "[dev.1]\r\nkind=wled\r\nenabled=1\r\n[dev.2]\r\nkind=nanoleaf\r\nenabled=1\r\n";
+    // a settings file as the next start finds it
+    #define WHOLE(what) CHECK(cfg_load(NULL) && !strcmp(cfg_get("dev.1", "kind", ""), "wled") && !strcmp(cfg_get("dev.2", "kind", ""), "nanoleaf") \
+        && cfg_geti("general", "profile", 0) == 2 && !strcmp(cfg_get("profile.2", "name", ""), "Night") && cfg_geti("general", "brightness", 0) == 55, what)
+    for (int k = 1; k <= 2; k++) {
+        char what[128]; const char *how = k == 1 ? "can't be opened" : "a read error after 3 lines";
+        start(TWO); cfg_load_fail = k;
+        snprintf(what, sizeof(what), "load (%s): reported as failed, memory as it was", how);
+        CHECK(!cfg_load(NULL) && !strcmp(cfg_get("dev.2", "kind", ""), "nanoleaf") && cfg_geti("general", "profile", 0) == 2, what);
+        cfg_set("general", "brightness", "55");
+        if (k == 1) {   // held: the write fails too, the change waits in memory
+            file_fail = 2;
+            snprintf(what, sizeof(what), "load (%s): the brightness not written while it is held, the file whole", how);
+            CHECK(!cfg_save_if_dirty() && cfg_unsaved() && strstr(get(L"settings.ini"), "nanoleaf"), what);
+            file_fail = 0;
+        }
+        cfg_load_fail = 0;
+        snprintf(what, sizeof(what), "load (%s): once it reads again the change is saved", how);
+        CHECK(cfg_save_if_dirty() && !cfg_unsaved(), what);
+        snprintf(what, sizeof(what), "load (%s): the next start has both devices, the profiles and the new brightness", how);
+        WHOLE(what);
+    }
+    // the start: settings.ini there but held; nothing in memory yet must never be written over it
+    start(TWO); cfg_set("general", "brightness", "55"); cfg_save_if_dirty();
+    { wchar_t none[MAX_PATH]; app_data_path(L"no-such.ini", none); DeleteFileW(none); CHECK(cfg_load(none) && !cfg_geti("general", "profile", 0), "no settings file: a first start, empty settings"); }
+    { wchar_t p[MAX_PATH]; app_data_path(L"settings.ini", p); cfg_load_fail = 1; CHECK(!cfg_load(p), "start, the file held: reported as not read"); }
+    cfg_set("general", "brightness", "100");
+    CHECK(!cfg_save_if_dirty() && strstr(get(L"settings.ini"), "nanoleaf") && strstr(get(L"settings.ini"), "brightness=55"), "start, the file held: the first write does not put empty settings over it");
+    { wchar_t o[MAX_PATH]; app_data_path(L"staged.ini", o); DeleteFileW(o); CHECK(!cfg_write_to(o), "start, the file held: no copy of the empty settings is staged either"); }
+    cfg_load_fail = 0;
+    CHECK(cfg_changed_on_disk(), "start, the file held: the app's check sees a file still to read");
+    WHOLE("start, the file let go: read whole, devices, profiles and brightness as they were");
+    cfg_load_fail = 2; CHECK(!cfg_load(NULL), "a read error part way is not taken for the end of the file"); cfg_load_fail = 0;
+    #undef WHOLE
+
+    // ---- a draft written over (the recovery copy, a draft cleared) whose write fails: the old one stays, on disk and
+    // in memory, and a later save of something else does not drop it
+    {
+        static const char *A[] = { "name", "Draft A", "at", "1000", "prof", "1", "l1", "s:dots c:p", "l2", "s:wave sp:3", "l3", "",
+            "l4", "", "l5", "", "l6", "", "l7", "", "l8", "", "k1", "40", "k2", "", "k3", "", "t1", "1 loop 0:-50 2:80",
+            "t2", "", "t3", "", "t4", "", "t5", "", "t6", "", "t7", "", "t8", "" };
+        static const char *B[] = { "name", "Draft B", "at", "2000", "prof", "2", "l1", "s:fire", "l2", "", "l3", "s:rain sp:9",
+            "l4", "", "l5", "", "l6", "", "l7", "", "l8", "", "k1", "", "k2", "70", "k3", "", "t1", "", "t2", "", "t3", "3 once 0:10",
+            "t4", "", "t5", "", "t6", "", "t7", "", "t8", "" };
+        start(BASE);
+        CHECK(cfg_replace_section("crecover", A, 22) == 1, "draft A written");
+        char a[4096]; strcpy_s(a, sizeof(a), section("crecover"));
+        CHECK(strstr(a, "l1=s:dots c:p\n") && strstr(a, "k1=40\n") && strstr(a, "t1=1 loop 0:-50 2:80\n") && strstr(a, "l3=\n"), "draft A read back whole");
+        for (int run = 1; run <= 2; run++) {
+            char what[128];
+            start(BASE); cfg_replace_section("crecover", A, 22);
+            file_fail = run == 1 ? 2 : 3;
+            snprintf(what, sizeof(what), "draft B over A, the %s fails: reported, A as it was in memory", run == 1 ? "write" : "replace");
+            CHECK(cfg_replace_section("crecover", B, 22) == 0 && !strcmp(section("crecover"), a), what);
+            file_fail = 0;
+            if (run == 1) {
+                cfg_set("general", "brightness", "33");
+                CHECK(cfg_save_if_dirty(), "draft B not written: another setting is saved after it");
+                reload();
+                CHECK(!strcmp(section("crecover"), a) && cfg_geti("general", "brightness", 0) == 33, "the next start: draft A whole (layers, knobs, tracks), the other setting too");
+            } else {
+                CHECK(cfg_replace_section("crecover", B, 22) == 1, "Retry: draft B written");
+                reload();
+                CHECK(!strcmp(cfg_get("crecover", "name", ""), "Draft B") && !strcmp(cfg_get("crecover", "l3", ""), "s:rain sp:9") && !strcmp(cfg_get("crecover", "k2", ""), "70")
+                      && !strcmp(cfg_get("crecover", "t3", ""), "3 once 0:10") && strstr(section("crecover"), "\nl2=\n") && strstr(section("crecover"), "\nk1=\n") && !strstr(section("crecover"), "dots"), "the next start: draft B whole");
+            }
+        }
+        start(BASE); cfg_replace_section("crecover", A, 22); file_fail = 2;
+        CHECK(cfg_replace_section("crecover", NULL, 0) == 0 && !strcmp(section("crecover"), a), "a draft cleared, the write fails: still there in memory");
+        file_fail = 0; cfg_set("general", "brightness", "34"); cfg_save_if_dirty(); reload();
+        CHECK(!strcmp(section("crecover"), a), "and on disk after the next save of something else");
+        CHECK(cfg_replace_section("crecover", NULL, 0) == 1 && (reload(), !cfg_get("crecover", "at", NULL)), "cleared once the write goes through");
+        file_fail = 2;
+        CHECK(cfg_replace_section("cdraft.3", B, 22) == 0 && !cfg_get("cdraft.3", "at", NULL), "a new draft not written: not left in memory either");
+        file_fail = 0;
+    }
+
+    // ---- a preset made, then copied, while the disk refuses (main.c's app_preset_save / app_preset_copy over config.c):
+    // kept in memory under its number, reported unsaved, written whole by the next try, never a second one
+    {
+        start(BASE); file_fail = 2;
+        cfg_group_begin(); cfg_set("preset.1", "name", "Disk test"); cfg_set("preset.1", "effect", "wave"); cfg_set("preset.1", "fx.hue", "40");
+        CHECK(cfg_group_end() && !cfg_save_if_dirty() && cfg_unsaved(), "a preset made while the disk refuses: in memory, the write reported failed");
+        cfg_group_begin(); cfg_set("preset.2", "effect", "wave"); cfg_set("preset.2", "fx.hue", "40"); cfg_set("preset.2", "name", "Disk copy");
+        CHECK(cfg_group_end() && !cfg_save_if_dirty() && cfg_unsaved(), "its copy: in memory, not written either");
+        CHECK(!strstr(get(L"settings.ini"), "preset."), "nothing of either on disk yet");
+        CHECK(!cfg_save_if_dirty() && cfg_unsaved(), "Retry while it still refuses: still unsaved, still in memory");
+        file_fail = 0;
+        CHECK(cfg_save_if_dirty() && !cfg_unsaved(), "Retry once the disk takes it: written");
+        reload();
+        char ps[8][64]; int np = cfg_sections("preset.", ps, 8);
+        CHECK(np == 2 && !strcmp(cfg_get("preset.1", "name", ""), "Disk test") && !strcmp(cfg_get("preset.2", "name", ""), "Disk copy")
+              && !strcmp(cfg_get("preset.2", "fx.hue", ""), "40"), "after a restart: exactly the two, under the same numbers, whole");
+    }
 
     // ---- a recent-first list ([general] fx_recent): newest first, no repeats in any case, at most max, bad items left out
     start(BASE);

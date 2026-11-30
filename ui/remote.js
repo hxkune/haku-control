@@ -19,29 +19,48 @@
     return r.json();
   }
 
-  // rev: goes up on the PC whenever the whole state changes (profile, preset, devices); a new one, or the PC back
-  // after being away, brings the full state again so nothing on this page stays as it was
-  let polling = false, rev = null, away = false;
-  async function loadState() { const st = await api('/api/state'); rev = st.rev; emit(st); startPolling(); }
-  function startPolling() {
-    if (polling) return;
-    polling = true;
-    let frameBusy = false, statusBusy = false;
-    setInterval(async () => {
-      if (document.hidden || statusBusy) return;
-      statusBusy = true;
-      try {
-        const st = await api('/api/status');
-        if (away || (st.rev !== undefined && st.rev !== rev)) await loadState(); else emit(st);
-        away = false; setOffline(false);
-      } catch (e) { away = away || e.message !== 'pair'; setOffline(e.message !== 'pair'); } finally { statusBusy = false; }
-    }, 1000);
-    setInterval(async () => {
-      if (document.hidden || frameBusy) return;
-      frameBusy = true;
-      try { emit(await api('/api/frame')); } catch (e) { } finally { frameBusy = false; }
-    }, 125);
+  // One loop asks the PC, one request at a time: the full state first (and again whenever rev, which goes up on the PC
+  // whenever the whole state changes, moves, or after the PC was away), then /api/status each second. A failed ask
+  // tries again after 1, 2, 4, then every 5 s, and at once when the page is shown again; a 401 stops it until pairing.
+  // It only ever reads: a command whose answer never came is not sent again.
+  const EVERY = 1000, RETRY_MAX = 5000;
+  let rev = null, stale = true, up = false, fails = 0, busy = false, again = false, timer = 0, frames = false;
+  function check(soon) {   // the next ask, now (soon) or after its delay; never a second one beside it
+    if (soon) stale = stale || soon === 'state';
+    clearTimeout(timer); timer = 0;
+    if (busy) { again = true; return; }
+    if (document.hidden) return;   // visibilitychange calls again
+    timer = setTimeout(ask, soon ? 0 : fails ? Math.min(RETRY_MAX, EVERY << (fails - 1)) : EVERY);
   }
+  async function ask() {
+    timer = 0;
+    if (document.hidden) return;   // hidden since it was set: the page shown again asks
+    busy = true; again = false;
+    let paused = false;
+    try {
+      let st = stale ? null : await api('/api/status');
+      if (!st || (st.rev !== undefined && st.rev !== rev)) { st = await api('/api/state'); rev = st.rev; stale = false; }
+      emit(st);
+      up = true; fails = 0; setOffline(false);
+    } catch (e) {
+      up = false; stale = true;
+      if (e.message === 'pair') { paused = true; setOffline(false); } else { fails++; setOffline(true); }
+    } finally { busy = false; }
+    if (again) check(true); else if (!paused) check();
+  }
+  function connect(force) {
+    if (!frames) {
+      frames = true;
+      let frameBusy = false;
+      setInterval(async () => {
+        if (document.hidden || frameBusy || !up) return;
+        frameBusy = true;
+        try { emit(await api('/api/frame')); } catch (e) { } finally { frameBusy = false; }
+      }, 125);
+    }
+    check(force ? 'state' : true);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && frames) check(true); });
 
   const REFRESH = ['dev_add', 'dev_remove', 'remote_pin', 'remote_forget'];
   const LOCAL_ONLY = ['open', 'quit', 'close', 'autostart'];
@@ -49,10 +68,10 @@
   window.chrome.webview = {
     postMessage(s) {
       const o = JSON.parse(s);
-      if (o.cmd === 'hello' || o.cmd === 'get') { loadState().catch(() => { }); return; }
+      if (o.cmd === 'hello' || o.cmd === 'get') { connect(true); return; }
       if (LOCAL_ONLY.includes(o.cmd)) return;
-      api('/api/cmd', s).then(() => { if (REFRESH.includes(o.cmd)) return loadState(); })
-        .catch(e => { if (e.message === 'pair') return; failed(e.message === '400'); loadState().catch(() => { }); });   // the reload puts the page back to what the PC really has
+      api('/api/cmd', s).then(() => { if (REFRESH.includes(o.cmd)) check('state'); })
+        .catch(e => { if (e.message === 'pair') return; failed(e.message === '400'); check('state'); });   // the reload puts the page back to what the PC really has
     },
     addEventListener(type, f) { if (type === 'message') listeners.push(f); },
   };
@@ -63,7 +82,7 @@
   function setOffline(off) {
     if (!banner) {
       banner = document.createElement('div');
-      banner.className = 'remote-offline hidden';
+      banner.className = 'remote-offline hidden'; banner.setAttribute('role', 'status');
       document.body.appendChild(banner);
     }
     banner.textContent = window.t ? t('remote.offline') : 'PC not reachable';
@@ -117,7 +136,7 @@
         token = (await r.json()).token;
         try { localStorage.setItem('haku_token', token); } catch (e) { }
         pinBox.classList.add('hidden');
-        loadState().catch(() => { });
+        connect(true);
       } else {
         msg.textContent = r.status === 429 ? tt('remote.pair.wait', 'Too many tries — wait 30 s.') : tt('remote.pair.bad', 'Wrong PIN. Check the number on the PC.');
         input.select();
