@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.97',
+    en: ['Settings: the cards sit right under each other, so a short card no longer leaves an empty gap next to a tall one, and the Phone card no longer overlaps Home Assistant. A gift key without an end date is no longer offered the Pro plans. The About card is called About.'],
+    ru: ['Настройки: карточки стоят вплотную друг под другом, короткая больше не оставляет пустоты рядом с высокой, а карточка «Телефон» не налезает на Home Assistant. Подарочному ключу без срока больше не предлагаются тарифы Pro. Карточка «О программе» называется «О программе».'],
+    fr: ['Paramètres : les cartes se suivent sans vide, une carte courte ne laisse plus d’espace à côté d’une haute, et la carte Téléphone ne chevauche plus Home Assistant. Une clé cadeau sans date de fin ne se voit plus proposer les offres Pro. La carte À propos s’appelle À propos.'] },
   { v: '0.4.96',
     en: ['A pass over the whole window: Add uses the full width of its sheet and opens at the top; Report a problem has a normal text box; every list and dialog scrolls with the same thin bar; in the light theme the amber warnings are readable; a long device state wraps instead of being cut.',
       'Texts: hints name the tabs as the menu does (Lighting, Cooling); the hotspot switch says what it does; a device name no longer repeats its maker; iCUE LINK speed shows %; the Nanoleaf tile on Home is a little bigger for tall layouts.'],
