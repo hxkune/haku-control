@@ -2998,7 +2998,7 @@ function drawNano(c, X, Y, W, H, N) {
   }
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   G.forEach(p => { x0 = Math.min(x0, p.x - p.r); x1 = Math.max(x1, p.x + p.r); y0 = Math.min(y0, p.y - p.r); y1 = Math.max(y1, p.y + p.r); });
-  const pad = 18 * d, k = Math.min((W - pad * 2) / Math.max(x1 - x0, 1e-6), (H - pad * 2) / Math.max(y1 - y0, 1e-6));
+  const pad = Math.min(18 * d, W * .08), k = Math.min((W - pad * 2) / Math.max(x1 - x0, 1e-6), (H - pad * 2) / Math.max(y1 - y0, 1e-6));
   const ox = X + (W - (x1 - x0) * k) / 2 - x0 * k, oy = Y + (H - (y1 - y0) * k) / 2 - y0 * k;
   G.forEach((p, i) => {
     const col = cols[i] || OFF, cx = ox + p.x * k, cy = oy + p.y * k, r = p.r * k;
@@ -3332,7 +3332,7 @@ function heroItems(all) {
   if (!hide.includes('nano')) nanoCtls().filter(n => !hide.includes('nano' + n.slot)).forEach(n => {
     const P = n.panels || [], xs = P.map(p => p[0]), ys = P.map(p => p[1]), sd = n.side || .2;
     const a = P.length ? (Math.max(...xs) - Math.min(...xs) + sd) / (Math.max(...ys) - Math.min(...ys) + sd) : 1;
-    items.push({ key: 'nano' + n.slot, k: 'nano', slot: n.slot, zone: nanoZone(n.slot), w: Math.max(1.1, Math.min(3, a * 1.25)), name: nanoCtls().length > 1 ? nanoName(n) : 'Nanoleaf',
+    items.push({ key: 'nano' + n.slot, k: 'nano', slot: n.slot, zone: nanoZone(n.slot), w: Math.max(1.7, Math.min(3, a * 1.25)), name: nanoCtls().length > 1 ? nanoName(n) : 'Nanoleaf',
       draw: (c, x, y, w, h) => drawNano(c, x, y, w, h, n) });
   });
   if (!hide.includes('bulbs')) S.bulbs.forEach((b, i) => hide.includes('bulb' + i) || items.push({ key: 'bulb' + i, k: 'bulb', i, zone: 'zone.light' + (i + 1), w: .85, name: bulbName(i),
