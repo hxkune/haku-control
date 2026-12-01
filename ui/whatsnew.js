@@ -3,6 +3,13 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.96',
+    en: ['A pass over the whole window: Add uses the full width of its sheet and opens at the top; Report a problem has a normal text box; every list and dialog scrolls with the same thin bar; in the light theme the amber warnings are readable; a long device state wraps instead of being cut.',
+      'Texts: hints name the tabs as the menu does (Lighting, Cooling); the hotspot switch says what it does; a device name no longer repeats its maker; iCUE LINK speed shows %; the Nanoleaf tile on Home is a little bigger for tall layouts.'],
+    ru: ['Проход по всему окну: «Добавить» занимает всю ширину и открывается с начала; в «Сообщить о проблеме» обычное поле для текста; все списки и окна прокручиваются одной тонкой полосой; в светлой теме жёлтые предупреждения читаются; длинное состояние устройства переносится, а не обрезается.',
+      'Тексты: подсказки называют вкладки как в меню («Подсветка», «Охлаждение»); переключатель точки доступа говорит, что он делает; имя устройства больше не повторяет производителя; у скорости iCUE LINK есть %; плитка Nanoleaf на главной чуть больше для высоких раскладок.'],
+    fr: ['Une passe sur toute la fenêtre : Ajouter occupe toute la largeur et s’ouvre en haut ; Signaler un problème a une zone de texte normale ; listes et fenêtres défilent avec la même barre fine ; dans le thème clair, les avertissements orange se lisent ; un long état d’appareil passe à la ligne au lieu d’être coupé.',
+      'Textes : les indications nomment les onglets comme le menu (Éclairage, Refroidissement) ; l’interrupteur du point d’accès dit ce qu’il fait ; le nom d’un appareil ne répète plus son fabricant ; la vitesse iCUE LINK affiche % ; la tuile Nanoleaf de l’Accueil est un peu plus grande pour les dispositions hautes.'] },
   { v: '0.4.95',
     en: ['Aqua Computer QUADRO fan control is no longer beta: it is checked on a real QUADRO, writes, exit, sleep and a lost USB link included (the page says No connection, the fans keep running, and haku takes them back once the QUADRO answers). Board fan headers and iCUE LINK keep their beta mark.',
       'Reliability: an unreadable settings file no longer resets haku to defaults, and a failed save keeps the previous file. Saving or copying a preset says when the disk refused it, with Retry. The phone page gets back on its own after a failed first connection and shows its connection state.',
