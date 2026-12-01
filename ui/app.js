@@ -775,6 +775,9 @@ function setCat(v) {
 }
 $$('#set-cats button').forEach(b => b.addEventListener('click', () => setCat(b.dataset.v)));
 try { setCat(localStorage.getItem('setcat')); } catch (e) { setCat('app'); }
+// the cards pack like bricks: each spans as many 1px rows as it is tall with its gap (style.css, #set-grid)
+const setRO = new ResizeObserver(() => $$('#set-grid > .card').forEach(c => { c.style.gridRowEnd = c.offsetHeight ? 'span ' + Math.ceil(c.offsetHeight + 20) : ''; }));
+$$('#set-grid > .card').forEach(c => setRO.observe(c));
 
 // every button sinks under the pointer and springs back on release. On the `scale` property, so the hover and :active
 // transforms stay as they are; the smaller the control, the deeper it goes. Off with animations off
@@ -5584,7 +5587,8 @@ function updatePro() {
   if (P.stale) st += ' · ' + t('pro.stale');
   $('#pro-state').textContent = st;
   // the plans by their price per month, and what the longer ones save against single months; each opens its own checkout
-  $('#pro-plans').classList.toggle('hidden', P.state === 'key' && !!P.life);
+  // nothing to buy over a key that never runs out: paid once, or a gift without an end date
+  $('#pro-plans').classList.toggle('hidden', P.state === 'key' && (!!P.life || (P.kind === 'gift' && !P.until)));
   $('#pro-plans').innerHTML = [['m', 0], ['h', 25], ['y', 37], ['l', 0]].map(([k, save]) =>
     `<li><b>${t('pro.plan.' + k)}</b><span>${t('pro.plan.' + k + '.p')}</span>${save ? `<span class="pro-badge on">${t('pro.save', save)}</span>` : ''}<button class="btn small" data-plan="${k}"><span>${t('pro.plan.get')}</span></button></li>`).join('');
   const inp = $('#pro-key');

@@ -849,6 +849,7 @@ const STR = {
     'set.c.integr': 'Integrations',
     'set.c.data': 'Data',
     'set.c.about': 'About & Pro',
+    'set.about.h': 'About',
   },
   ru: {
     'nav.walls': 'Обои', 'sub.walls': 'Картинки в цветах подсветки · с этого ПК и wallhaven.cc',
@@ -1694,6 +1695,7 @@ const STR = {
     'set.c.integr': 'Интеграции',
     'set.c.data': 'Данные',
     'set.c.about': 'О программе и Pro',
+    'set.about.h': 'О программе',
   },
   fr: {
     'nav.home': 'Accueil',
@@ -2946,6 +2948,7 @@ const STR = {
     'set.c.integr': 'Intégrations',
     'set.c.data': 'Données',
     'set.c.about': 'À propos et Pro',
+    'set.about.h': 'À propos',
   },
 };
 

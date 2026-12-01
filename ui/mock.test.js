@@ -2129,6 +2129,10 @@
     STATE.pro = { ...STATE.pro, life: 1 }; emit(STATE); await wait(80);
     ok(ps().startsWith(t('pro.on.life')) && ps().endsWith(' / ' + t('pro.orders')), 'a key paid once reads: ' + ps());
     ok(shut('#pro-plans'), 'the plans are offered to a key that never runs out');
+    STATE.pro = { ...STATE.pro, life: 0, kind: 'gift', until: '' }; emit(STATE); await wait(80);
+    ok(shut('#pro-plans'), 'the plans are offered over a gift key without an end date');
+    STATE.pro = { ...STATE.pro, until: '2027-12-31' }; emit(STATE); await wait(80);
+    ok(!shut('#pro-plans'), 'a gift key that ends is not offered the plans');
     STATE.ref = ref; STATE.pro = pro; STATE.update = upd; setCfg('general', 'notes_seen', ''); emit(STATE); await wait(80);
     // without a paid key: four plans by their price per month, the two longer ones say what they save
     const plans = $$('#pro-plans li').map(li => li.textContent);

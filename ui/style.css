@@ -754,8 +754,7 @@ body.no-net #accounts, body.no-net #phone-card { display: none !important; }
 .pro-lock > div, .rules-lock > div { flex: 1; min-width: 220px; }
 .pro-lock .btn-row, .rules-lock .btn-row { margin-top: 0; flex: 0 1 auto; }   /* as wide as its buttons: "Enter a key" stays beside "Get Pro" */
 .set-col > .card { margin-bottom: 20px; }
-#set-grid { row-gap: 20px; }
-#phone-card { grid-row: span 2; }   /* the tall one: the card after it goes under its short neighbour, not under a gap */
+#set-grid { grid-auto-rows: 1px; row-gap: 0; }   /* packed by app.js: each card spans its own height, so a short one leaves no hole beside a tall one */
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-bottom: 1px solid var(--line); }
 .card > .set-row:last-child { border-bottom: 0; }
 .set-row b { font-size: 13.5px; font-weight: 600; }
