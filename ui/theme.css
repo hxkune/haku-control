@@ -25,6 +25,7 @@
   --menu: #121212;
   --glass: 16, 16, 16;
   --scrim: 5, 5, 5;
+  --warn: #f0b44a;   /* amber: needs a step, not reachable */
   color-scheme: dark;
   --v-smile: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='48' fill='%23ffe14a'/><ellipse cx='35' cy='38' rx='5' ry='9' fill='%23111'><animate attributeName='ry' values='9;9;1;9' keyTimes='0;.94;.97;1' dur='6s' repeatCount='indefinite'/></ellipse><ellipse cx='65' cy='38' rx='5' ry='9' fill='%23111'><animate attributeName='ry' values='9;9;1;9' keyTimes='0;.94;.97;1' dur='6s' repeatCount='indefinite'/></ellipse><path d='M27 60 Q50 80 73 60' stroke='%23111' stroke-width='5' fill='none' stroke-linecap='round'/></svg>");
   --v-evil: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='48' fill='%23d9a91f'/><path d='M17 23 L44 34 M83 23 L56 34' stroke='%23000' stroke-width='6' stroke-linecap='round'/><path d='M23 36 L45 43 Q41 53 32 51 Q23 47 23 36Z M77 36 L55 43 Q59 53 68 51 Q77 47 77 36Z' fill='%23000'/><circle cx='35' cy='46' r='2.4' fill='%23ff2a2a'/><circle cx='65' cy='46' r='2.4' fill='%23ff2a2a'/><path d='M15 58 Q50 104 85 58 Q50 73 15 58Z' fill='%23000'/><path d='M20 61 L25 69 L30 63 L35 72 L40 65 L45 74 L50 66 L55 74 L60 65 L65 72 L70 63 L75 69 L80 61' stroke='%23fff' stroke-width='1.4' fill='none'/></svg>");
@@ -42,6 +43,7 @@
   --ink: 0, 0, 0; --strong: #0b0b0b; --on-strong: #fff; --on-strong-dim: #b5b5b5; --sel: #1b1b1b;
   --line: rgba(0, 0, 0, .09); --line2: rgba(0, 0, 0, .16); --line3: rgba(0, 0, 0, .3);
   --text: #141414; --muted: #666; --faint: #a3a3a3;
+  --warn: #9a6100;   /* #f0b44a on white was 1.9:1 */
   --chrome: linear-gradient(180deg, #2c2c2c 0%, #0f0f0f 55%, #232323 100%);
   color-scheme: light;
 }

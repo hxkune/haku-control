@@ -1043,8 +1043,8 @@ const FX_GROUP = { breathe: 'calm', candle: 'calm', static: 'calm', aurora: 'cal
   flow: 'waves', wave: 'waves', rainbow: 'waves', ocean: 'waves', lava: 'waves', plasma: 'waves', interference: 'waves', fire: 'waves',
   bubbles: 'particles', twinkle: 'particles', meteor: 'particles', ripple: 'particles', matrix: 'particles',
   comet: 'sequences', pendulum: 'sequences', steps: 'sequences',
-  audio: 'music', temperature: 'system', pump: 'system', screen: 'system', custom: 'create', off: 'off' };
-const FX_GROUPS = ['calm', 'waves', 'particles', 'sequences', 'music', 'system', 'create', 'off'];
+  audio: 'music', temperature: 'system', pump: 'system', screen: 'system', custom: 'create', off: 'create' };
+const FX_GROUPS = ['calm', 'waves', 'particles', 'sequences', 'music', 'system', 'create'];
 // what an effect shows nothing without (a badge on its card); the cards of the first two run on a made-up signal
 const FX_NEEDS = { audio: 'need.audio', temperature: 'need.temp', screen: 'need.screen', pump: 'need.pump' }, FX_DEMO = { audio: 1, temperature: 1 };
 // ready-made looks: an effect with colours, speed and settings that suit each other, not an algorithm of their own.
@@ -1084,7 +1084,7 @@ function fxFilter() {
   $$('#fx-grid .fx[data-id]').forEach(b => b.classList.toggle('hidden', !!q && !b.textContent.toLowerCase().includes(q) && !t('desc.' + b.dataset.id).toLowerCase().includes(q)));
   $$('#fx-grid .fx-head').forEach(h => {
     let n = 0;
-    for (let e = h.nextElementSibling; e && e.classList.contains('fx') && !(e.dataset.id === 'off' && h.dataset.g !== 'fav'); e = e.nextElementSibling) if (!e.classList.contains('hidden')) n++;   // Off has no head of its own
+    for (let e = h.nextElementSibling; e && e.classList.contains('fx'); e = e.nextElementSibling) if (!e.classList.contains('hidden')) n++;
     h.classList.toggle('hidden', !n); h.querySelector('i').textContent = n;
   });
   const none = $('#fx-grid .fx-none'); if (none) none.classList.toggle('hidden', !q || !!$('#fx-grid .fx[data-id]:not(.hidden)'));
@@ -1112,7 +1112,7 @@ function buildEffects() {
       [g, S.effects.filter(e => !fav.includes(e.id) && (FX_GROUP[e.id] || 'waves') === g)]));
     for (const [g, list] of groups) {
       if (!list.length) continue;
-      if (g !== 'off') { const h = document.createElement('div'); h.className = 'fx-head'; h.dataset.g = g; h.innerHTML = `${t('fx.g.' + g)}<i>${list.length}</i>`; grid.appendChild(h); }
+      const h = document.createElement('div'); h.className = 'fx-head'; h.dataset.g = g; h.innerHTML = `${t('fx.g.' + g)}<i>${list.length}</i>`; grid.appendChild(h);
       for (const e of list) {
         const b = document.createElement('button'), on = fav.includes(e.id);
         b.className = 'fx'; b.dataset.id = e.id;
@@ -2998,7 +2998,7 @@ function drawNano(c, X, Y, W, H, N) {
   }
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   G.forEach(p => { x0 = Math.min(x0, p.x - p.r); x1 = Math.max(x1, p.x + p.r); y0 = Math.min(y0, p.y - p.r); y1 = Math.max(y1, p.y + p.r); });
-  const pad = Math.min(18 * d, W * .08), k = Math.min((W - pad * 2) / Math.max(x1 - x0, 1e-6), (H - pad * 2) / Math.max(y1 - y0, 1e-6));
+  const px = Math.min(18 * d, W * .08), py = Math.min(18 * d, H * .05), k = Math.min((W - px * 2) / Math.max(x1 - x0, 1e-6), (H - py * 2) / Math.max(y1 - y0, 1e-6));
   const ox = X + (W - (x1 - x0) * k) / 2 - x0 * k, oy = Y + (H - (y1 - y0) * k) / 2 - y0 * k;
   G.forEach((p, i) => {
     const col = cols[i] || OFF, cx = ox + p.x * k, cy = oy + p.y * k, r = p.r * k;
@@ -3332,7 +3332,7 @@ function heroItems(all) {
   if (!hide.includes('nano')) nanoCtls().filter(n => !hide.includes('nano' + n.slot)).forEach(n => {
     const P = n.panels || [], xs = P.map(p => p[0]), ys = P.map(p => p[1]), sd = n.side || .2;
     const a = P.length ? (Math.max(...xs) - Math.min(...xs) + sd) / (Math.max(...ys) - Math.min(...ys) + sd) : 1;
-    items.push({ key: 'nano' + n.slot, k: 'nano', slot: n.slot, zone: nanoZone(n.slot), w: Math.max(1.7, Math.min(3, a * 1.25)), name: nanoCtls().length > 1 ? nanoName(n) : 'Nanoleaf',
+    items.push({ key: 'nano' + n.slot, k: 'nano', slot: n.slot, zone: nanoZone(n.slot), w: Math.max(1.4, Math.min(3, a * 1.25)), name: nanoCtls().length > 1 ? nanoName(n) : 'Nanoleaf',
       draw: (c, x, y, w, h) => drawNano(c, x, y, w, h, n) });
   });
   if (!hide.includes('bulbs')) S.bulbs.forEach((b, i) => hide.includes('bulb' + i) || items.push({ key: 'bulb' + i, k: 'bulb', i, zone: 'zone.light' + (i + 1), w: .85, name: bulbName(i),
@@ -3841,6 +3841,7 @@ function openSheet(h, cx, cy) {
   sh.style.removeProperty('--dx'); sh.style.removeProperty('--dy');
   sh.classList.toggle('wide', (h.k === 'nano' && nanoOn()) || h.k === 'add' || h.k === 'rules');
   wrap.classList.remove('hidden');
+  body.scrollTop = 0;   // the body is shared and keeps the last sheet's scroll (Add opened halfway down); only a shown box can be scrolled
   const r = sh.getBoundingClientRect();   // grow out of the device that was clicked
   sh.style.transformOrigin = `${cx - r.left}px ${cy - r.top}px`;
   sh.classList.remove('in'); void sh.offsetWidth; sh.classList.add('in');
@@ -4474,8 +4475,9 @@ const CAT_STATES = ['on', 'connecting', 'offline', 'off', 'own', 'linked', 'setu
 function catInfo(h) {
   const L = k => cv('layout', k, '1') !== '0', pro = proLocked(), d = h.k === 'ext' ? S.ext.devs[h.i] : null;
   if (d) {
-    const b = brandOf(d.kind);
-    return { where: pcDev(d) ? 'pc' : 'room', brand: b ? b[1] : kindTitle(d.kind), model: kindTitle(d.kind) + ' · ' + d.host, type: d.type || (d.per_led ? 'strip' : 'bulb'), tip: devStatus(d),
+    const b = brandOf(d.kind), k = kindTitle(d.kind), brand = b ? b[1] : k;
+    // "WLED · WLED · 192.168.1.5" said the maker twice: the kind shows only when it adds something
+    return { where: pcDev(d) ? 'pc' : 'room', brand, model: [k.toLowerCase() === brand.toLowerCase() ? '' : k, d.host].filter(Boolean).join(' · '), type: d.type || (d.per_led ? 'strip' : 'bulb'), tip: devStatus(d),
       state: zonesNeed(d) ? 'setup' : !d.enabled ? 'off' : d.own ? 'own' : d.held || d.covered ? 'linked' : d.pro && pro ? 'pro' :
         !d.online && d.kind === 'openrgb' && d.cap >= 4 ? 'nosup' : !d.online ? (d.fails === 0 ? 'connecting' : 'offline') : 'on' };
   }
@@ -5194,7 +5196,7 @@ function updateLL() {
   // shortcut: every fan group drawn as UNI FAN SL (lit edges); the receiver does not tell SL from TL, a per-group pick if TL owners ask
   const html = g.map(d => `<div class="found-row"><span class="kind${d.type ? '' : ' kind-ic'}">${d.type ? '' : fanIcon('sl')}${t(d.type ? 'link.k.dev' : 'link.k.fan')}</span>
     <div class="what"><b>${esc(t('ll.n', d.n))}</b><small>${esc([d.mac + (d.own ? '' : ' · ' + t('ll.other')) + (d.sync ? ' · ' + t('ll.sync.' + d.sync) : ''),
-      ...(d.rpm || []).map((r, i) => t('link.rpm', r) + ' ' + (d.pct || [])[i] + ' %')].join(' · '))}</small></div>
+      ...(d.rpm || []).map((r, i) => t('link.rpm', r) + ' ' + (d.pct || [])[i] + '%')].join(' · '))}</small></div>
     <span class="added">${d.own && !d.type && d.n ? sel(d) : ''}</span></div>`).join('');
   const list = $('#ll-list');
   if (list.dataset.html !== html && !list.contains(document.activeElement)) { list.dataset.html = html; list.innerHTML = html; }
@@ -5346,7 +5348,7 @@ function updateHw() {
     const it = items[i], r = routes[i];
     const btn = r.act === 'add' ? t('dev.add') : r.act === 'setup' ? t('orgb.setup') : r.act === 'pawnio' ? t('hw.pawnio.install') : r.act === 'scan' ? t('hw.find') : r.act === 'lk' ? t('hw.lk.open') : r.act === 'check' ? t('orgb.check') : r.act === 'ask' ? t('hw.ask') : '';
     return `<div class="found-row"><span class="kind">${t('hw.cat.' + it.cat)}</span>
-      <div class="what"><b>${esc([it.maker, it.name].filter(Boolean).join(' · ') || it.id)}</b><small><span class="dot ${r.cls}"></span> ${esc(r.text)}${it.id ? ' · ' + esc(it.id) : ''}</small></div>
+      <div class="what"><b>${esc(hwTitle(it, ' · '))}</b><small><span class="dot ${r.cls}"></span> ${esc(r.text)}${it.id ? ' · ' + esc(it.id) : ''}</small></div>
       ${btn ? `<button class="btn small${r.act === 'add' || r.act === 'setup' ? '' : ' ghost'}" data-hw="${i}">${esc(btn)}</button>` : ''}</div>`;
   };
   // set up (haku lights something): only what needs a step stays open, the rest behind "All hardware"
@@ -5762,7 +5764,7 @@ function notesList() {
   const L = [], F = (S.diag || {}).fixed || {}, U = S.update || {}, P = S.pro, R = S.ref;
   const pro = [[t('pro.buy'), () => send({ cmd: 'open', what: 'pro' })], [t('pro.lock.key'), proGoKey]];
   if (F.id) L.push({ id: 'r' + F.id, h: t(F.rid ? 'fixed.r.title' : 'fixed.title'), p: F.text || '', acts: [[t('notes.read'), () => fixedCheck(true)]] });
-  if (U.repo && U.latest) L.push({ id: 'u' + U.latest, h: t('notes.upd', U.latest), p: t('upd.avail', U.latest), acts: [[t(U.can ? 'upd.install' : 'upd.page', U.latest), () => {
+  if (U.repo && U.latest) L.push({ id: 'u' + U.latest, h: t('notes.upd', U.latest), p: t('notes.upd.p'), acts: [[t(U.can ? 'upd.install' : 'upd.page', U.latest), () => {
     showTab('settings'); setCat('about'); setTimeout(() => $('#upd-row').scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
     if (U.can) $('#upd-install').click(); else send({ cmd: 'open', what: 'release' });
   }]] });
@@ -5897,11 +5899,14 @@ function reportDialog() {
   updateDiag();
   setTimeout(() => $('#report-text').focus(), 30);
 }
+// "Wooting · Wooting 60HE v2", "Lian Li · LianLi-Strimer": the maker is left out when the name already starts with it
+const hwTitle = (it, sep) => { const n = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return (it.maker && n(it.name).startsWith(n(it.maker)) ? [it.name] : [it.maker, it.name]).filter(Boolean).join(sep) || it.id; };
 // a support request is a report like any other: filled in here, read and sent by the user, with the diagnostics' hardware list
 // the last line is the same in every language, the site counts requests by it
 function askSupport(it) {
   reportDialog();
-  const text = t('hw.ask.text', [it.maker, it.name].filter(Boolean).join(' ') || it.id, it.id);
+  const text = t('hw.ask.text', hwTitle(it, ' '), it.id);
   $('#report-text').value = text + '\n\n[support ' + it.cat + ' ' + it.id + ']';
   $('#report-attach').checked = true;
   setTimeout(() => $('#report-text').setSelectionRange(text.length, text.length), 40);   // the cursor where the user writes
