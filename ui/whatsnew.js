@@ -3,6 +3,16 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.98',
+    en: ['More devices, all experimental (checked against simulators only, reports welcome): more MSI boards on the Mystic Light protocol (e.g. MAG B550 TOMAHAWK, MPG Z690 CARBON WIFI, MAG B650 TOMAHAWK WIFI), older ENE memory (G.Skill Trident Z RGB, T-Force Delta RGB), HyperX Pulsefire FPS Pro, Core and Haste mice and the Alloy Origins keyboard.',
+      'Pro: Magic Home / Zengge controllers and bulbs, Shelly colour lights (RGBW2, Bulb RGBW, Plus RGBW PM) and TP-Link Kasa colour bulbs and strips, found under Devices → Find devices. Also experimental.',
+      'A graphics card with no lighting at all (EVGA RTX 2060 KO) now says so under Lighting in this PC instead of offering Ask for support.'],
+    ru: ['Больше устройств, все экспериментальные (проверены только на симуляторах, отчёты приветствуются): другие платы MSI на протоколе Mystic Light (например MAG B550 TOMAHAWK, MPG Z690 CARBON WIFI, MAG B650 TOMAHAWK WIFI), старая память ENE (G.Skill Trident Z RGB, T-Force Delta RGB), мыши HyperX Pulsefire FPS Pro, Core и Haste и клавиатура Alloy Origins.',
+      'Pro: контроллеры и лампы Magic Home / Zengge, цветные светильники Shelly (RGBW2, Bulb RGBW, Plus RGBW PM) и цветные лампы и ленты TP-Link Kasa, ищутся в «Устройства → Найти устройства». Тоже экспериментально.',
+      'Видеокарта совсем без подсветки (EVGA RTX 2060 KO) теперь так и показана в «Подсветке в этом ПК», без кнопки «Запросить поддержку».'],
+    fr: ['Plus d’appareils, tous expérimentaux (vérifiés seulement sur simulateur, vos rapports sont bienvenus) : d’autres cartes MSI au protocole Mystic Light (par ex. MAG B550 TOMAHAWK, MPG Z690 CARBON WIFI, MAG B650 TOMAHAWK WIFI), l’ancienne mémoire ENE (G.Skill Trident Z RGB, T-Force Delta RGB), les souris HyperX Pulsefire FPS Pro, Core et Haste et le clavier Alloy Origins.',
+      'Pro : contrôleurs et ampoules Magic Home / Zengge, lumières couleur Shelly (RGBW2, Bulb RGBW, Plus RGBW PM) et ampoules et rubans couleur TP-Link Kasa, à trouver dans Appareils → Trouver les appareils. Expérimental aussi.',
+      'Une carte graphique sans aucun éclairage (EVGA RTX 2060 KO) l’indique maintenant dans L’éclairage de ce PC, au lieu de proposer Demander la prise en charge.'] },
   { v: '0.4.97',
     en: ['Settings: the cards sit right under each other, so a short card no longer leaves an empty gap next to a tall one, and the Phone card no longer overlaps Home Assistant. A gift key without an end date is no longer offered the Pro plans. The About card is called About.'],
     ru: ['Настройки: карточки стоят вплотную друг под другом, короткая больше не оставляет пустоты рядом с высокой, а карточка «Телефон» не налезает на Home Assistant. Подарочному ключу без срока больше не предлагаются тарифы Pro. Карточка «О программе» называется «О программе».'],
