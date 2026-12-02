@@ -239,7 +239,7 @@ int hw_inventory(char *out, int cap) {
 }
 
 // ---------------------------------------------------------------- the list for the window
-typedef struct { char cat[8], maker[48], name[96], id[24]; } hw_item;
+typedef struct { char cat[8], maker[48], name[96], id[24], sub[12]; } hw_item;   // sub: a card's PCI subsystem "vvvv:dddd" (its model)
 #define HW_MAX 48
 static hw_item scan_items[HW_MAX];
 static int scan_n, scan_done;
@@ -251,6 +251,7 @@ static void item(hw_item *it, int *n, const char *cat, const char *maker, const 
     hw_item *x = &it[(*n)++];
     snprintf(x->cat, sizeof(x->cat), "%s", cat); snprintf(x->maker, sizeof(x->maker), "%s", maker ? maker : "");
     snprintf(x->name, sizeof(x->name), "%s", name ? name : ""); snprintf(x->id, sizeof(x->id), "%s", id ? id : "");
+    x->sub[0] = 0;
 }
 
 // makers as people know them: "Micro-Star International Co., Ltd." -> MSI; memory without one (or a JEDEC code
@@ -327,7 +328,9 @@ static void scan_gpus(hw_item *it, int *n) {
         const char *maker = sv[0] ? pci_vendor((unsigned)strtoul(sv, NULL, 16)) : NULL;
         const char *ven = strstr(first, "VEN_"), *dev = strstr(first, "DEV_");
         if (ven && dev) snprintf(id, sizeof(id), "%.4s:%.4s", ven + 4, dev + 4);
+        int k = *n;
         item(it, n, "gpu", maker, nm, id);
+        if (*n > k && sv[0]) snprintf(it[k].sub, sizeof(it[k].sub), "%s:%.4s", sv, ss + 7);
     }
     SetupDiDestroyDeviceInfoList(set);
 }
@@ -386,7 +389,7 @@ void hw_scan_start(void) {
     if (t) CloseHandle(t); else InterlockedExchange(&scan_busy, 0);
 }
 
-// "hw":{"busy":0,"done":1,"items":[{"cat":"usb","maker":"Lian Li","name":"...","id":"0CF2:A200"}]}
+// "hw":{"busy":0,"done":1,"items":[{"cat":"usb","maker":"Lian Li","name":"...","id":"0CF2:A200"},{"cat":"gpu",...,"sub":"3842:2068"}]}
 int hw_scan_json(char *out, int cap) {
     AcquireSRWLockShared(&scan_lk);
     int n = jcat(out, cap, 0, "\"hw\":{\"busy\":%ld,\"done\":%d,\"items\":[", scan_busy, scan_done);
@@ -396,7 +399,7 @@ int hw_scan_json(char *out, int cap) {
         n += json_escape_to(out + n, cap - n, x->maker);
         n = jcat(out, cap, n, "\",\"name\":\"");
         n += json_escape_to(out + n, cap - n, x->name);
-        n = jcat(out, cap, n, "\"}");
+        n = jcat(out, cap, n, x->sub[0] ? "\",\"sub\":\"%s\"}" : "\"}", x->sub);
     }
     n = jcat(out, cap, n, "]}");
     ReleaseSRWLockShared(&scan_lk);

@@ -17,6 +17,12 @@ Every fake prints what it receives (frames per second, a sample colour), so a de
     Hue      127.0.0.1:8081  (pairing succeeds on the second try, 3 colour lights)
     Elgato   127.0.0.1       (Key Light, HTTP 9123, found by mDNS) and 127.0.0.1:9124 (Light Strip, colour)
     Divoom   127.0.0.1:8082  (Times Gate, LocalToken 1234), 127.0.0.1:8083 (Times Frame)
+    Magic Home 127.0.0.1    (RGBW controller, TCP 5577, found by UDP 48899) and 127.0.0.1:5578 (an addressable
+                             model it must refuse)
+    Shelly   127.0.0.1:8090 (RGBW2, colour mode), 127.0.0.1:8091 (Plus RGBW PM, rgbw profile; on port 80 too when
+             it is free, found by mDNS), 127.0.0.1:8092 (RGBW2 in white mode: refused), 127.0.0.1:8093 (Bulb RGBW)
+    Kasa     127.0.0.1      (KL130 colour bulb, off, TCP 9999, found by UDP 9999), 127.0.0.1:9998 (KL430 strip, on),
+             127.0.0.1:9997 (KL110 white bulb: refused), 127.0.0.1:9996 (HS100 plug: not a light)
     Razer    Synapse's Chroma REST API on 127.0.0.1:54235 (found by Scan network; sessions on 54237)
     SteelSeries GG's GameSense on 127.0.0.1:51248: set [steelseries] address=127.0.0.1:51248 in the dev settings
              (the real address comes from %PROGRAMDATA%; --gg-old answers 404 to /supports_multiple_game_events)
@@ -526,6 +532,183 @@ class GameSenseHttp(BaseHTTPRequestHandler):
             self.reply({})
         else: self.send_error(404)
 
+# ------------------------------------------------------------------ Magic Home
+def magichome(port=5577, model=0x06):
+    """A Magic Home RGBW controller (model 0x06, running built-in effect 25): the 14-byte state, power, levels, effects; every checksum checked.
+    The one on 5578 is an addressable model (0xA1) the driver must refuse."""
+    st = {'power': 0x23, 'pattern': 0x25, 'delay': 0x10, 'rgb': (10, 20, 30), 'warm': 40, 'cool': 0}
+    tag = 'magichome' if port == 5577 else f'magichome:{port}'
+    r = Rate(tag)
+    def state():
+        b = bytes([0x81, model, st['power'], st['pattern'], 0x23, st['delay'], *st['rgb'], st['warm'], 4, st['cool'], 0xF0])
+        return b + bytes([sum(b) & 255])
+    def client(c, addr):
+        buf = b''
+        while True:
+            try: x = c.recv(4096)
+            except OSError: return
+            if not x: return
+            buf += x
+            while buf:
+                n = {0x81: 4, 0x71: 4, 0x41: 8, 0x31: 8, 0x61: 5}.get(buf[0])
+                if not n: log(tag, f'unknown byte {buf[0]:02X}'); buf = buf[1:]; continue
+                if len(buf) < n: break
+                m, buf = buf[:n], buf[n:]
+                if sum(m[:-1]) & 255 != m[-1]: log(tag, f'BAD CHECKSUM {m.hex(" ")}'); continue
+                if m[0] == 0x81: c.sendall(state()); log(tag, f'state query from {addr[0]}')
+                elif m[0] == 0x71:
+                    st['power'] = m[1]; log(tag, 'power ' + ('on' if m[1] == 0x23 else 'off'))
+                    a = bytes([0x0F, 0x71, m[1]]); c.sendall(a + bytes([sum(a) & 255]))   # pushed back, as real ones do
+                elif m[0] == 0x41:
+                    st['rgb'] = tuple(m[1:4]); st['pattern'] = 0x61
+                    if m[5] == 0x00: st['warm'] = m[4]; log(tag, f'levels {m[1]} {m[2]} {m[3]} warm {m[4]} (whites too)')
+                    else: r.hit(f'rgb {m[1]} {m[2]} {m[3]}')
+                elif m[0] == 0x31: log(tag, f'LEVELS WRITTEN TO FLASH (31): {m.hex(" ")}')
+                elif m[0] == 0x61: st['pattern'], st['delay'] = m[1], m[2]; log(tag, f'effect {m[1]:02X} delay {m[2]}')
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(('', port)); srv.listen()
+    if port == 5577:
+        def disc():
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            u.bind(('', 48899))
+            while True:
+                d, addr = u.recvfrom(1500)
+                if d == b'HF-A11ASSISTHREAD': u.sendto(b'127.0.0.1,ACCF23C0FFEE,AK001-ZJ2145', addr); log(tag, f'scan from {addr[0]}')
+        threading.Thread(target=disc, daemon=True).start()
+    while True:
+        c, addr = srv.accept()
+        threading.Thread(target=client, args=(c, addr), daemon=True).start()
+
+# ------------------------------------------------------------------ TP-Link Kasa (the old local protocol, TCP/UDP 9999)
+def kasa_xor(b):
+    k, o = 171, bytearray()
+    for c in b: k ^= c; o.append(k)
+    return bytes(o)
+
+def kasa_unxor(b):
+    k, o = 171, bytearray()
+    for c in b: o.append(k ^ c); k = c
+    return bytes(o)
+
+def kasa_sysinfo(kind):
+    base = {'sw_ver': '1.8.11 Build 191113 Rel.105336', 'hw_ver': '1.0', 'mic_mac': '50C7BF0A1B2C', 'err_code': 0}
+    if kind == 'plug':
+        return dict(base, model='HS100(EU)', alias='Desk plug', type='IOT.SMARTPLUGSWITCH', relay_state=1)
+    if kind == 'white':
+        return dict(base, model='KL110(EU)', alias='Hall', mic_type='IOT.SMARTBULB', is_color=0, is_dimmable=1,
+                    light_state={'on_off': 1, 'mode': 'normal', 'hue': 0, 'saturation': 0, 'color_temp': 2700, 'brightness': 60})
+    if kind == 'strip':
+        return dict(base, model='KL430(US)', alias='TV strip', mic_type='IOT.SMARTBULB', is_color=1, is_variable_color_temp=1, length=16,
+                    light_state={'on_off': 1, 'mode': 'normal', 'hue': 200, 'saturation': 80, 'color_temp': 0, 'brightness': 70},
+                    lighting_effect_state={'enable': 0, 'name': 'Aurora', 'brightness': 100, 'custom': 0, 'id': 'xqUxDhbAhNLqulcuRMyPBmVGyTOyEMEu'})
+    # off: what it is lit with when it comes on is in dft_on_state
+    return dict(base, model='KL130(EU)', alias='Lamp', mic_type='IOT.SMARTBULB', is_color=1, is_variable_color_temp=1,
+                light_state={'on_off': 0, 'dft_on_state': {'mode': 'normal', 'hue': 0, 'saturation': 0, 'color_temp': 4000, 'brightness': 50}})
+
+def kasa(port=9999, kind='bulb'):
+    """A Kasa light on the old local protocol: get_sysinfo and the bulb's or strip's set call (the other service is refused, as real
+    ones do), every message checked for its length and the colour fields it must have. 9999 also answers the UDP scan."""
+    tag = f'kasa:{port}'
+    info = kasa_sysinfo(kind); r = Rate(tag)
+    svc = 'smartlife.iot.lightStrip' if kind == 'strip' else 'smartlife.iot.smartbulb.lightingservice'
+    meth = 'set_light_state' if kind == 'strip' else 'transition_light_state'
+    def answer(q):
+        if 'system' in q: return {'system': {'get_sysinfo': info}}
+        if kind in ('bulb', 'strip') and svc in q and meth in q[svc]:
+            a = q[svc][meth]; ls = info['light_state']
+            if a.get('on_off') == 0:
+                if ls['on_off']: ls['dft_on_state'] = {k: ls.pop(k) for k in ('mode', 'hue', 'saturation', 'color_temp', 'brightness')}
+                ls['on_off'] = 0; log(tag, 'off')
+            else:
+                bad = [k for k in ('hue', 'saturation', 'brightness', 'color_temp') if k not in a]
+                if bad or a.get('ignore_default') != 1 or not 0 <= a['hue'] <= 360 or not 0 <= a['saturation'] <= 100 or not 1 <= a['brightness'] <= 100:
+                    log(tag, f'BAD SET {a}'); return {svc: {meth: {'err_code': -3, 'err_msg': 'invalid argument'}}}
+                ls.pop('dft_on_state', None)
+                ls.update(on_off=1, mode='normal', **{k: a[k] for k in ('hue', 'saturation', 'brightness', 'color_temp')})
+                if a.get('transition_period', 0) == 0: log(tag, f"set hsv {a['hue']} {a['saturation']} {a['brightness']} k {a['color_temp']} (no fade)")
+                else: r.hit(f"hsv {a['hue']} {a['saturation']} {a['brightness']}")
+            return {svc: {meth: dict(ls, err_code=0)}}
+        log(tag, f'REFUSED {list(q)}'); return {next(iter(q)): {'err_code': -1, 'err_msg': 'module not support'}}
+    def client(c, addr):
+        buf = b''
+        while True:
+            try: x = c.recv(4096)
+            except OSError: return
+            if not x: return
+            buf += x
+            while len(buf) >= 4:
+                n = struct.unpack('>I', buf[:4])[0]
+                if len(buf) < 4 + n: break
+                m, buf = kasa_unxor(buf[4:4 + n]), buf[4 + n:]
+                try: q = json.loads(m)
+                except ValueError: log(tag, f'BAD JSON {m[:80]}'); return
+                a = json.dumps(answer(q)).encode()
+                c.sendall(struct.pack('>I', len(a)) + kasa_xor(a))
+    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(('', port)); srv.listen()
+    if port == 9999:
+        def disc():
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            u.bind(('', 9999))
+            while True:
+                d, addr = u.recvfrom(1500)
+                try: q = json.loads(kasa_unxor(d))
+                except ValueError: continue
+                if 'system' in q: u.sendto(kasa_xor(json.dumps(answer(q)).encode()), addr); log(tag, f'scan from {addr[0]}')
+        threading.Thread(target=disc, daemon=True).start()
+    while True:
+        c, addr = srv.accept()
+        threading.Thread(target=client, args=(c, addr), daemon=True).start()
+
+# ------------------------------------------------------------------ Shelly (Gen1 RGBW2 / Bulb RGBW, Gen2 Plus RGBW PM)
+def shelly_http(kind):
+    """kind: 'rgbw2' (Gen1, colour mode), 'rgbw2-white' (Gen1, white mode: refused), 'bulb' (Gen1 Bulb RGBW, white
+    mode now), 'plus' (Gen2 Plus RGBW PM, rgbw profile)."""
+    from urllib.parse import urlsplit, parse_qs
+    gen1 = kind != 'plus'
+    st = {'ison': True, 'mode': 'white' if kind == 'bulb' else 'color', 'red': 10, 'green': 20, 'blue': 30, 'white': 40,
+          'gain': 70, 'temp': 4500, 'brightness': 60, 'effect': 2 if kind == 'rgbw2' else 0, 'transition': 500}
+    plus = {'id': 0, 'source': 'init', 'output': True, 'rgb': [10, 20, 30], 'brightness': 70, 'white': 40}
+    rate = Rate('shelly ' + kind)
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def reply(self, obj, code=200):
+            b = json.dumps(obj).encode()
+            self.send_response(code); self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+        def do_GET(self):
+            u = urlsplit(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if u.path == '/shelly':
+                if gen1: self.reply({'type': 'SHCB-1' if kind == 'bulb' else 'SHRGBW2', 'mac': 'ACCF23C0BEEF', 'auth': False,
+                                     'fw': '20230913-112003/v1.14.0-gcb84623', 'longid': 1})
+                else: self.reply({'name': None, 'id': 'shellyplusrgbwpm-a0b1c2d3e4f5', 'mac': 'A0B1C2D3E4F5', 'model': 'SNDC-0D4P10WW',
+                                  'gen': 2, 'fw_id': '20241011-114455/1.4.4-g6d2a586', 'ver': '1.4.4', 'app': 'PlusRGBWPM',
+                                  'auth_en': False, 'auth_domain': None, 'profile': 'rgbw'})
+            elif u.path == '/settings' and gen1:
+                self.reply({'mode': 'white' if kind == 'rgbw2-white' else 'color', 'lights': [dict(st)]})
+            elif gen1 and u.path == ('/light/0' if kind == 'bulb' else '/color/0'):
+                if kind == 'rgbw2-white': self.send_error(404); return
+                if 'mode' in q and kind != 'bulb': self.send_error(400); return
+                for k in ('red', 'green', 'blue', 'white', 'gain', 'temp', 'brightness', 'effect'):
+                    if k in q: st[k] = int(q[k])
+                if 'mode' in q: st['mode'] = q['mode']
+                if 'turn' in q: st['ison'] = q['turn'] == 'on'
+                if set(q) == {'turn', 'red', 'green', 'blue', 'gain', 'effect', 'transition'} | ({'mode'} if kind == 'bulb' else set()):
+                    rate.hit(f"{st['red']} {st['green']} {st['blue']} gain {st['gain']} white {st['white']}")
+                elif q: log('shelly ' + kind, f'set {q} -> ' + (f"{st['mode']} temp {st['temp']} bri {st['brightness']}" if st['mode'] == 'white'
+                                                                 else f"{st['red']} {st['green']} {st['blue']} white {st['white']} gain {st['gain']} effect {st['effect']}") + f" {'on' if st['ison'] else 'off'}")
+                self.reply(st)
+            elif not gen1 and u.path == '/rpc/RGBW.GetStatus' and q.get('id') == '0': self.reply(plus)
+            elif not gen1 and u.path == '/rpc/RGBW.Set' and q.get('id') == '0':
+                if 'transition_duration' in q and float(q['transition_duration']) < 0.5: self.reply({'code': -103, 'message': 'transition_duration below 0.5'}, 400); return
+                if 'rgb' in q: plus['rgb'] = json.loads(q['rgb'])
+                for k in ('brightness', 'white'):
+                    if k in q: plus[k] = int(q[k])
+                if 'on' in q: plus['output'] = q['on'] == 'true'
+                if 'transition_duration' in q: rate.hit(f"{plus['rgb']} bri {plus['brightness']} white {plus['white']}")
+                else: log('shelly plus', f"set {q} -> {plus['rgb']} bri {plus['brightness']} white {plus['white']} {'on' if plus['output'] else 'off'}")
+                self.reply({'was_on': True})
+            else: self.send_error(404)
+    return H
+
 def serve(cls, port, tag):
     try:
         ThreadingHTTPServer(('', port), cls).serve_forever()
@@ -544,7 +727,12 @@ FAKES = {
     'razer': lambda: [threading.Thread(target=serve, args=(RazerHttp, 54237, 'razer'), daemon=True).start(),
                       serve(RazerHttp, 54235, 'razer')],
     'steelseries': lambda: serve(GameSenseHttp, 51248, 'gg'),
-    'mdns': lambda: mdns_responder([b'_wled', b'_hue', b'_elg']),
+    'magichome': lambda: [threading.Thread(target=magichome, args=(5578, 0xA1), daemon=True).start(), magichome()],
+    'shelly': lambda: [threading.Thread(target=serve, args=(shelly_http(k), p, 'shelly'), daemon=True).start()
+                       for k, p in (('rgbw2', 8090), ('rgbw2-white', 8092), ('bulb', 8093), ('plus', 80))] + [serve(shelly_http('plus'), 8091, 'shelly')],
+    'kasa': lambda: [threading.Thread(target=kasa, args=(p, k), daemon=True).start()
+                     for p, k in ((9998, 'strip'), (9997, 'white'), (9996, 'plug'))] + [kasa()],
+    'mdns': lambda: mdns_responder([b'_wled', b'_hue', b'_elg', b'_shelly']),
 }
 
 if __name__ == '__main__':

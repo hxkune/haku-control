@@ -86,6 +86,54 @@ Note each device's LED count, how it is laid out and the haku version.
 10. **Off.** Lights off during any new effect: everything goes dark at once and stays dark. Lights on brings the effect back with a fade.
 11. **Another lighting program** on together with haku while a new effect runs. haku does not take the device from it, and the card says the device is held.
 
+## Experimental lighting: other MSI boards, older ENE memory
+
+The self-tests check only the packet layout (MSI) and the register writes on a simulated SMBus (ENE). The layouts come from OpenRGB and have not been seen on these boards or sticks.
+The experimental mark stays until this check passes on real hardware. Note the board or stick model, the BIOS or stick firmware and the haku version, and send `haku-control.log`: the lines that matter start with `msi:` and `ene:`.
+
+1. **Found.** The log names the board (`msi: board 7C91 (experimental …)`) or each stick with its LED count (`ene: stick at 0x…, 5 LEDs`). A board that answers no configuration is left alone and says so.
+2. **Where the colours land (MSI).** A static colour: every onboard LED, light pipe and 12 V strip shows the board colour; an ARGB strip shows the effect on JRAINBOW1, and on JRAINBOW2 where the board has it. Note any LED that stays dark or shows the wrong part.
+3. **Where the colours land (ENE).** A rainbow or a wave runs along each stick in order, with no LED stuck or out of place, on all 5 LEDs.
+4. **Exit and give back.** Close haku from the tray, then turn on "Give back to their apps": the board and sticks go back to their own effect. Nothing is saved to the board or the stick.
+5. **Sleep.** Sleep and wake: haku takes them again after the wake, and the colours land as in steps 2 and 3.
+
+## Experimental lighting: HyperX
+
+The self-test checks only the ids, the Alloy Origins key layout and the bytes of each report; no HyperX device has been seen by this driver. Note the model, its VID:PID (Hardware tab) and the haku version, close NGENUITY, and send `haku-control.log`: the lines that matter start with `hyperx:`.
+
+1. **Found.** Add the device in Devices: the log says `hyperx: 0951:16E5 opened, feature report …`. The Hardware tab shows it as driven by haku, and OpenRGB does not add it a second time.
+2. **Where the colours land.** A mouse shows the effect's colour. On the keyboard a wave runs from the left column to the right with no key stuck or out of place; note any key that stays dark or lights in the wrong column.
+3. **Holding.** A static colour held for a minute: the device keeps it and does not fall back to its own effect between haku's once-a-second repeats.
+4. **Exit.** Close haku from the tray with the lights off on exit: the device goes dark. With *keep* or *Give back to their apps*, it keeps the last colours (no give-back command is known); note whether it goes back to its own effect by itself, after a replug, or after NGENUITY starts.
+5. **Unplug and replug.** While haku runs: haku takes it again, and the colours land as in step 2.
+
+## Experimental lighting: Magic Home
+
+Checked only against `tools/sim/fake_devices.py magichome`; no real controller has been seen by this driver. Note the controller or bulb, its model number (on its card: `0x..`), its firmware, the app it was set up with (Magic Home Pro, Zengge) and the haku version, and send `haku-control.log`.
+
+1. **Found.** *Find devices* lists it as `Magic Home <last digits of its MAC>` with its kind (RGB, RGBW, RGBCW controller or bulb). An addressable controller is listed with its model number and "not supported", and haku does not drive it.
+2. **Colours.** The effect runs smoothly at about 20 changes a second; red, green and blue are where they should be (a strip wired in another order shows swapped colours: note which). A dark frame turns the colours off and the next colour comes back without a power-on delay.
+3. **White channel.** On an RGBW / RGBCW strip with its white on before haku: note whether the white stays on next to the effect (expected) or goes off.
+4. **Nothing kept.** Pull the controller's power while haku drives it, plug it back with haku closed: it shows what it had before haku, not haku's last colour.
+5. **Give back.** Turn on *Give back to their apps*, or close haku with that on exit: a built-in effect running before comes back at its speed; a fixed colour comes back with its whites; a controller that was off goes off. With *off on exit*, it switches off.
+
+## Experimental lighting: Shelly
+
+Checked only against `tools/sim/fake_devices.py shelly`; no real Shelly has been seen by this driver. Note the model (RGBW2, Bulb RGBW, Plus RGBW PM), its firmware (on its card), its mode or profile and the haku version, and send `haku-control.log`: the lines that matter start with `dev.N (shelly`.
+
+1. **Found.** *Find devices* lists it with its name from the Shelly app (or `Shelly <model> <last digits of its MAC>`). One with a login set, an RGBW2 in its white mode, or a Plus in another profile is listed with why it is not supported, and haku does not drive it.
+2. **Colours.** The effect runs at up to 5 changes a second with short fades (Plus: half a second); red, green and blue are where they should be. A colour held still sends nothing but a repeat every 5 seconds.
+3. **White channel.** With the white on before haku: note whether it stays on next to the effect (expected) or goes off.
+4. **Give back.** Turn on *Give back to their apps*, or close haku with that on exit: the colour, brightness, effect (RGBW2) or white light (Bulb RGBW in its white mode) it had before comes back; a light that was off goes off. With *off on exit*, it switches off.
+
+## Experimental lighting: TP-Link Kasa
+
+Checked only against `tools/sim/fake_devices.py kasa`; no real Kasa light has been seen by this driver. Note the model (on its label or card, e.g. KL130(EU)), its firmware, and the haku version, and send `haku-control.log`: the lines that matter start with `dev.N (kasa`.
+
+1. **Found.** *Find devices* lists it with its name from the Kasa app. A white-only bulb is listed with why it is not supported; plugs and switches are not listed. A newer model that is not found at all, or says *no answer on port 9999*, uses the login-only protocol: note its model and firmware.
+2. **Colours.** The effect runs at up to 10 changes a second with short fades; red, green and blue are where they should be; black switches it off. A colour held still sends nothing but a repeat every 5 seconds.
+3. **Give back.** Turn on *Give back to their apps*, or close haku with that on exit: the colour or white and the brightness it had before come back; a light that was off goes off. A strip that ran a built-in effect comes back with a steady colour instead (expected). With *off on exit*, it switches off.
+
 ## Fans: what keeps the beta badge on
 
 The self-tests run the QUADRO, the board chip, Lian Li and iCUE LINK against simulated devices. They do not prove how a real device takes a write, or what it does once haku is gone.

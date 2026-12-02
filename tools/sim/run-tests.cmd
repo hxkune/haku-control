@@ -46,6 +46,12 @@ call :one link     /DLINK_TEST src\link.c
 call :one lianli   /DLL_TEST src\lianli.c
 call :one sio      /DSIO_TEST src\sio.c
 call :one corsairlcd /DCORSAIR_LCD_TEST src\drv_corsairlcd.c
+rem the memory sticks' ENE controllers on a simulated SMBus (PawnIO is not loaded)
+call :one ene      /DENE_TEST src\dev_ene.c
+rem the Mystic Light board table and its per-LED packet (no HID device is opened)
+call :one msi      /DMSI_TEST src\dev_msi.c setupapi.lib hid.lib
+rem the HyperX ids, the Alloy Origins key layout and every report (no HID device is opened)
+call :one hyperx   /DHYPERX_TEST src\drv_hyperx.c setupapi.lib hid.lib
 rem the tray icon's clicks: which goes to the panel, the window, nothing (the shell and the panel itself are not run)
 call :one tray     tools\sim\tray_test.c
 rem the folder for files run with admin rights, and a program started without them

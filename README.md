@@ -32,7 +32,7 @@ haku control is free for the PC: the PC's own lighting, USB devices, Razer / Ste
 apps, and every effect. This repository is that part, open source under the GPL-3.0.
 
 **haku Pro** adds the lights on Wi-Fi and the network (Nanoleaf, Hue, WLED, Govee, LIFX, Yeelight, WiZ, Elgato,
-Divoom, Tuya, AiDot), phone control, scenarios (automation with several conditions and steps), live layouts you
+Divoom, Tuya, Magic Home, Shelly, TP-Link Kasa, AiDot), phone control, scenarios (automation with several conditions and steps), live layouts you
 edit for LCD screens, and keyframes, scenes and layer groups in the effect constructor: $1.99 a month, $8.94 for six months, $14.99 a year or $49.99 once, with 14 days to try it in the app (no card, no
 account). The installer from the [releases](https://github.com/hxkune/haku-control/releases/latest) is the full app:
 without a key it runs as the free one once the trial is over: the room lights and scenarios pause, LCD screens
@@ -52,8 +52,10 @@ repository and is not under the GPL; versions up to 0.3.30 had all of it here, a
 | Device | How | Status |
 | --- | --- | --- |
 | Anything [OpenRGB](https://openrgb.org) supports (graphics cards, boards and RAM of any brand, keyboards, mice, fans…) | OpenRGB SDK server on this PC, listed under *Devices → Other PC hardware*; every controller becomes a device, found again by name when OpenRGB renumbers them | protocol tested against a simulator |
-| MSI Mystic Light: onboard LED + JRAINBOW1 ARGB header | own driver, USB HID, 185-byte protocol | verified on MPG B650I EDGE WIFI (MS-7D73); other boards are not touched |
+| MSI Mystic Light: onboard LED + JRAINBOW1 ARGB header | own driver, USB HID, 185-byte protocol | verified on MPG B650I EDGE WIFI (MS-7D73); boards not listed below are not touched |
+| MSI Mystic Light, other boards on the 185-byte protocol with per-LED mode (84 from OpenRGB's table, e.g. MAG B550 TOMAHAWK, MPG Z690 CARBON WIFI, MAG B650 TOMAHAWK WIFI): onboard LEDs, light pipes and 12 V JRGB in the board colour, the strip on JRAINBOW1 and JRAINBOW2 | the same driver; layouts as OpenRGB has them | **experimental: tested against a simulator only** |
 | ENE DRAM RGB, controller `AUDA0-E6K5-0101` (e.g. G.Skill Trident Z5 RGB) | own driver, SMBus via [PawnIO](https://pawnio.eu), AMD chipsets | verified; other controllers are detected and left alone |
+| ENE DRAM RGB, older controllers `DIMM_LED-0102` (e.g. G.Skill Trident Z RGB) and `DIMM_LED-0103` (e.g. T-Force Delta RGB), up to 5 LEDs | the same driver; registers as OpenRGB has them | **experimental: tested against a simulator only** |
 | NVIDIA GPU temperature (for the temperature effect) | NVML | verified |
 | Razer keyboards, mice, mousepads, headsets, keypads, Chroma Link | through Razer Synapse: its Chroma SDK REST API on this PC | **tested against a simulator only** |
 | SteelSeries keyboards (per key), mice, headsets, mousepads (by their number of zones) | through SteelSeries GG: its GameSense API on this PC | **tested against a simulator only** |
@@ -77,8 +79,12 @@ repository and is not under the GPL; versions up to 0.3.30 had all of it here, a
 | LIFX | official LAN protocol | tested against a simulator |
 | Yeelight (with *LAN Control*) | LAN JSON protocol, music mode | tested against a simulator |
 | Philips WiZ | local UDP JSON protocol, no keys | tested against a simulator |
+| Magic Home / Zengge strip controllers and bulbs (RGB, RGBW, RGBCW; not the addressable ones) | local TCP protocol (port 5577) as the flux_led project has it, found by UDP broadcast, no keys; one colour per device, colours never written to its memory; a white channel is left as it was; its effect or colours come back on give-back | **experimental: tested against a simulator only** |
+| Shelly colour lights: RGBW2 in its colour mode, Bulb RGBW (first generation), Plus RGBW PM in its RGB / RGBW profile | local HTTP API (Gen1 `/color/0`, `/light/0`; Gen2 RPC `RGB.Set`), found by mDNS, no keys; one colour per device; not with a login set, its mode never changed; a white channel is left as it was; its colours or effect come back on give-back | **experimental: tested against a simulator only** |
+| TP-Link Kasa colour bulbs (KL130, KL125, LB130...) and light strips (KL400, KL420, KL430) | the older local protocol (TCP 9999, as the python-kasa project has it), found by UDP broadcast, no keys; one colour per device; its colour comes back on give-back, a strip's built-in effect does not. Newer Kasa models and Tapo (login with a TP-Link account) are not supported | **experimental: tested against a simulator only** |
 | Divoom Times Gate (its RGB lights, back and sides; the screens stay the Divoom app's), Times Frame (its side light, through Channel/SetAmbientLight, effects picked by number; its screen: a Divoom dial per profile, or haku's own screen with the time, CPU, memory, GPU temperature, effect and profile, and off with the lights; the background image comes from this repository through Divoom's cloud) | local HTTP API with the LocalToken from the Divoom app; the light behind the screens follows the effect. Found by a scan through Divoom's own service (it lists the Divoom devices on the same network, as the Divoom app does), or added by IP or Device ID | **experimental: written from community notes, not tested yet** |
 | Wooting keyboards (One, Two, 60HE, 80HE, UwU; USB) | Wooting's HID protocol (as in their open RGB SDK), found on USB; effects run across the columns | verified on a 60HE v2; the others follow the SDK |
+| HyperX Pulsefire FPS Pro, Pulsefire Core, Pulsefire Haste (one colour), Alloy Origins keyboard (USB) | HID feature reports as OpenRGB has them, found on USB (NGENUITY has to be closed); effects run across the keyboard's columns; on give-back the device keeps the last colours until it is replugged or NGENUITY sets it | **experimental: tested against a simulator only** |
 | Elgato Key Light / Key Light Air / Mini, Ring Light (white), Light Strip (colour) | local HTTP API (port 9123), found by mDNS, no keys; Key Lights start in the White mode | **tested against a simulator only** |
 | Tuya / Smart Life colour lights (Lidl, Gosund, Nous, Teckin…) | local protocol 3.3 / 3.4 / 3.5, keys from your own Tuya cloud project | **experimental: not tested yet** |
 | AiDot Wi-Fi bulbs (e.g. Linkind / "Matter Smart Light Bulb") | local LAN protocol, keys fetched once | verified with RGBTW bulbs |
@@ -114,7 +120,7 @@ them too. Without the installer, `scripts\uninstall.ps1` removes it (add `-Purge
 
 ### Room lights
 
-- **WLED, Hue, Govee, LIFX, Yeelight, WiZ, Elgato:** *Devices → Find devices*, then *Add*. Govee and Yeelight need
+- **WLED, Hue, Govee, LIFX, Yeelight, WiZ, Elgato, Magic Home, Shelly, Kasa:** *Devices → Find devices*, then *Add*. Govee and Yeelight need
   *LAN Control* switched on in their apps. Hue asks you to press the bridge's link button after adding.
 - **OpenRGB (graphics cards, other boards, RAM, coolers):** install OpenRGB, tick *Start at login*, *Start minimized*
   and *Start server* in its general settings, then *Devices → Other PC hardware* lists its controllers (*Add* / *Add all*).
@@ -214,7 +220,7 @@ apps, every effect); with the private Pro repository checked out as `pro\` next 
 (`set HAKU_FREE=1` builds the free one anyway). `build.cmd dev` makes a test build in `bin-dev\`: it keeps its settings in
 `%APPDATA%\haku-control-dev`, runs without admin rights and never touches the motherboard or memory, so it
 can run next to the installed app. Stop it with `scripts\stop.ps1 -Dev`. `python tools/sim/fake_devices.py` starts
-simulated WLED / OpenRGB / Govee / LIFX / Yeelight / Hue / Elgato / Divoom devices, Razer Synapse and SteelSeries GG
+simulated WLED / OpenRGB / Govee / LIFX / Yeelight / Hue / Elgato / Divoom / Magic Home / Shelly / Kasa devices, Razer Synapse and SteelSeries GG
 on this PC for it to talk to (`tools/sim/fake_logiled.c` stands in for G HUB's LED library), and
 `python tools/sim/fake_ollama.py` / `fake_nanoleaf.py` / `fake_aidot.py` / `fake_govee_cloud.py` stand-ins for Ollama, a Nanoleaf controller, the AiDot cloud and the Govee cloud.
 

@@ -29,14 +29,14 @@ if /i "%~1"=="setup" goto setup
 rem haku Pro: with pro\ (the private repository) next to src\ the paid build is made, with the lights on the network,
 rem phone control and the licence; else (or with HAKU_FREE=1) the open one, src\pro_free.c in their place
 set "PRO_SRC=src\pro_free.c" & set "PRO_DEF="
-if not defined HAKU_FREE if exist pro\license.c set "PRO_SRC=pro\license.c pro\referral.c pro\rules.c pro\lcdlive.cpp pro\mqtt.c pro\dev_nanoleaf.c pro\dev_aidot.c pro\accounts.c pro\remote.c pro\voice.c pro\wallpaper.cpp pro\drv_wled.c pro\drv_govee.c pro\drv_goveecloud.c pro\drv_lifx.c pro\drv_yeelight.c pro\drv_hue.c pro\drv_wiz.c pro\drv_tuya.c pro\drv_elgato.c pro\drv_divoom.c" & set "PRO_DEF=/DHAKU_PRO /Isrc"
+if not defined HAKU_FREE if exist pro\license.c set "PRO_SRC=pro\license.c pro\referral.c pro\rules.c pro\lcdlive.cpp pro\mqtt.c pro\dev_nanoleaf.c pro\dev_aidot.c pro\accounts.c pro\remote.c pro\voice.c pro\wallpaper.cpp pro\drv_wled.c pro\drv_govee.c pro\drv_goveecloud.c pro\drv_lifx.c pro\drv_yeelight.c pro\drv_hue.c pro\drv_wiz.c pro\drv_tuya.c pro\drv_elgato.c pro\drv_divoom.c pro\drv_magichome.c pro\drv_shelly.c pro\drv_kasa.c" & set "PRO_DEF=/DHAKU_PRO /Isrc"
 if not exist %OUT% mkdir %OUT%
 if not exist %OBJ% mkdir %OBJ%
 rem icons + version info
 rc /nologo /c65001 /fo %OBJ%\haku-control.res res\haku-control.rc || exit /b 1
 cl /nologo /utf-8 /O2 /GS /W3 /MT /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE %DEFS% %PRO_DEF% /std:c++17 /EHsc /Fo%OBJ%\ ^
    src\main.c src\config.c src\profile.c src\effects.c src\dev_msi.c src\dev_ene.c src\sensors.c src\net.c ^
-   src\netutil.c src\devices.c src\drv_openrgb.c src\drv_nlusb.c src\drv_wooting.c src\drv_razer.c src\drv_steelseries.c src\drv_logitech.c src\drv_tryx.c src\drv_corsairlcd.c src\drv_aura.c src\openrgb_app.c src\update.c src\mood.c src\ollama.c src\diag.c src\hwinfo.c src\backup.c src\fans.c src\sio.c src\cputemp.c src\lianli.c src\link.c src\conflicts.c src\firewall.c %PRO_SRC% ^
+   src\netutil.c src\devices.c src\drv_openrgb.c src\drv_nlusb.c src\drv_wooting.c src\drv_hyperx.c src\drv_razer.c src\drv_steelseries.c src\drv_logitech.c src\drv_tryx.c src\drv_corsairlcd.c src\drv_aura.c src\openrgb_app.c src\update.c src\mood.c src\ollama.c src\diag.c src\hwinfo.c src\backup.c src\fans.c src\sio.c src\cputemp.c src\lianli.c src\link.c src\conflicts.c src\firewall.c %PRO_SRC% ^
    src\ui_web.cpp src\ui_tray.cpp src\audio.cpp src\screen.cpp ^
    /Fe:%OUT%\haku-control.exe ^
    /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='%UAC%' uiAccess='false'" ^

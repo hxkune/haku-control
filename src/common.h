@@ -148,6 +148,7 @@ void msi_close(void);
 int  ene_open(void);
 int  ene_count(void);
 int  ene_addr(int stick);   // its SMBus address
+int  ene_leds(int stick);   // its LED count (8 or fewer)
 int  ene_send(int stick, const rgbf *c, int n);
 void ene_restore(void);
 void ene_close(void);

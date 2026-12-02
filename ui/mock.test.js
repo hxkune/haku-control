@@ -342,6 +342,18 @@
     } finally { closeReport(); $('#report-text').value = ''; S.hw = was; S.orgb = o; updateHw(); }
   });
 
+  test('a graphics card with no LEDs (EVGA RTX 2060 KO, by its subsystem) says it has none, with no Ask for support; another 2060 still asks', async () => {
+    await fresh(); showTab('devices');
+    const o = S.orgb;
+    try {
+      S.orgb = { state: 2, ctls: [] };
+      const ko = { cat: 'gpu', maker: 'EVGA', name: 'NVIDIA GeForce RTX 2060', id: '10DE:1E89', sub: '3842:2068' };
+      const r = hwRoute(ko), other = hwRoute(Object.assign({}, ko, { sub: '3842:2062' })), old = hwRoute(Object.assign({}, ko, { sub: undefined }));
+      ok(r.text === t('hw.none') && r.cls === 'off' && !r.act, 'the KO: ' + JSON.stringify(r));
+      ok(other.act === 'ask' && old.act === 'ask', 'another model, or a core without sub: ' + JSON.stringify([other, old]));
+    } finally { S.orgb = o; }
+  });
+
   test('hardware: a Corsair LCD is haku’s own screen, never asked for; other Corsair devices still go through OpenRGB', async () => {
     await fresh(); showTab('devices');
     const was = S.hw, o = S.orgb, devs = S.ext.devs;
@@ -358,6 +370,23 @@
       S.orgb = { state: 2, ctls: [{ i: 0, name: 'ASRock Polychrome USB', type: 0, location: 'HID: x', serial: '' }, { i: 1, name: 'Corsair Vengeance', type: 1, location: 'I2C: x', serial: '' }] };
       r = hwRoute(asr); ok(r.act === 'add' ? r.ctls.length === 1 && r.ctls[0].i === 0 : r.text === t('hw.orgb'), 'ASRock USB: ' + JSON.stringify(r));   // the mock may have it added
       ok(hwRoute(kb).act === 'ask', 'a stick or a board of another maker is not the K70');
+    } finally { S.hw = was; S.orgb = o; S.ext.devs = devs; updateHw(); }
+  });
+
+  test('hardware: a HyperX haku drives is its own by its whole id; a headset of the same maker is not', async () => {
+    await fresh(); showTab('devices');
+    const was = S.hw, o = S.orgb, devs = S.ext.devs;
+    try {
+      const ms = { cat: 'usb', maker: 'HP/HyperX', name: 'HyperX Pulsefire Haste', id: '03F0:0F8F' }, hs = { cat: 'usb', maker: 'HP/HyperX', name: 'HyperX Cloud', id: '03F0:0B92' };
+      S.hw = { busy: 0, done: 1, items: [ms, hs] }; S.orgb = { state: 2, ctls: [] }; S.ext.devs = devs.filter(d => d.kind !== 'hyperx');
+      let r = hwRoute(ms);
+      ok(r.act === 'scan' && r.text === t('hw.haku.add') && hwRoute(hs).act === 'ask', 'not added yet: ' + JSON.stringify([r, hwRoute(hs)]));
+      S.ext.devs = devs.concat([{ id: 78, kind: 'hyperx', host: '03F0:0F8F', own: 0, online: 1, enabled: 1 }]);
+      r = hwRoute(ms); ok(r.cls === 'on' && r.text === t('hw.haku'), 'added: ' + JSON.stringify(r));
+      // not added, but lit through OpenRGB: lit, as a Wooting is
+      S.ext.devs = devs.filter(d => d.kind !== 'hyperx').concat([{ id: 79, kind: 'openrgb', title: 'OpenRGB', name: 'HyperX Pulsefire Haste', host: '127.0.0.1', sub: 9, leds: 1, online: 1, enabled: 1 }]);
+      S.orgb = { state: 2, ctls: [{ i: 9, name: 'HyperX Pulsefire Haste', type: 6, location: 'HID: x', serial: '' }] };
+      r = hwRoute(ms); ok(r.cls === 'on' && r.text === t('hw.orgb') && !r.act, 'added in OpenRGB: ' + JSON.stringify(r));
     } finally { S.hw = was; S.orgb = o; S.ext.devs = devs; updateHw(); }
   });
 

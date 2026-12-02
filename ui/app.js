@@ -601,6 +601,7 @@ const BRANDS = {
   wled: ['wled', 'WLED', 'strip'], govee: ['govee', 'Govee', 'bar'], goveecloud: ['govee', 'Govee', 'bar'], lifx: ['lifx', 'LIFX', 'bulb'],
   yeelight: ['yeelight', 'Yeelight', 'bulb'], hue: ['hue', 'Philips Hue', 'bulb'], wiz: ['wiz', 'WiZ', 'bulb'], tuya: ['tuya', 'Tuya', 'plug'],
   elgato: ['elgato', 'Elgato', 'panel'], divoom: ['divoom', 'Divoom', 'grid'],
+  magichome: ['magichome', 'Magic Home', 'strip'], shelly: ['shelly', 'Shelly', 'bulb'], kasa: ['kasa', 'TP-Link Kasa', 'bulb'],
 };
 const brandOf = kind => BRANDS[kind] || null;   // null: PC hardware
 // pages from older versions, saved links and the guide: each opens the catalogue with its filter
@@ -4230,13 +4231,13 @@ let devSig = '';
 const kindTitle = k => (S.ext.kinds.find(x => x.kind === k) || { title: k }).title;
 // how far each kind was checked, as README.md's device table says (hw: the one model it ran on); a kind with no fact there gets no line
 const CHECKED = { openrgb: 'sim', razer: 'sim', steelseries: 'sim', logitech: 'sim', wled: 'sim', hue: 'sim', govee: 'sim', goveecloud: 'sim', lifx: 'sim',
-  yeelight: 'sim', wiz: 'sim', elgato: 'sim', wooting: 'hw:Wooting 60HE v2', nanoleaf: 'hw:Nanoleaf Blocks', tryx: 'none', corsairlcd: 'none', icuelink: 'none', nlusb: 'none', divoom: 'none', tuya: 'none' };
+  yeelight: 'sim', wiz: 'sim', elgato: 'sim', wooting: 'hw:Wooting 60HE v2', nanoleaf: 'hw:Nanoleaf Blocks', tryx: 'none', corsairlcd: 'none', icuelink: 'none', hyperx: 'none', nlusb: 'none', divoom: 'none', tuya: 'none', magichome: 'sim', shelly: 'sim', kasa: 'sim' };
 const checkedText = k => { const c = CHECKED[k]; return !c ? '' : c.startsWith('hw:') ? t('chk.hw', c.slice(3)) : t('chk.' + c); };
 // the PC's own devices (not the lights on the network): they can be given back to their own lighting
 // TRYX PANORAMA's built-in themes, in the order the cooler numbers them (drv_tryx.c); 0: as TRYX KANALI left it
 const TRYX_THEMES = ['', 'Cooling delivery', 'Migration', 'Quantum time capsule', 'Exo-Ecologies', 'Racing', 'Shuttle', 'Gift of TRYX',
   'Sweet Cool Acrylic', 'Catch Me If You Can', 'The Battle of Ice and Fire', 'Oasis', 'Cyber Bunker', 'Edge Of Dream', 'Thermal Energy Prohibited'];
-const pcDev = d => ['openrgb', 'wooting', 'nlusb', 'razer', 'steelseries', 'logitech', 'tryx', 'aura', 'lianli', 'corsairlcd', 'icuelink'].includes(d.kind);
+const pcDev = d => ['openrgb', 'wooting', 'nlusb', 'razer', 'steelseries', 'logitech', 'tryx', 'aura', 'lianli', 'corsairlcd', 'icuelink', 'hyperx'].includes(d.kind);
 // a screen, not a light: its card has the screen's settings only (TRYX PANORAMA, a Corsair LCD cap)
 const isScreen = d => d.kind === 'tryx' || d.kind === 'corsairlcd';
 // the resizable zones of an OpenRGB device (a motherboard's ARGB headers): [{name, count, min, max, at, idx}], idx: OpenRGB's zone number (-1 not known yet)
@@ -5285,6 +5286,8 @@ function ramSrcText() {
   const L = ramSrc();
   return L.every(x => x === L[0]) ? t('ram.src.' + (L[0] || 'haku')) : L.map((x, k) => t('ram.stick', k + 1, t('ram.src.' + x))).join(' · ');
 }
+// cards with no LEDs at all, by their model (the core's PCI subsystem "vvvv:dddd"): nothing to light, nothing to ask for
+const GPU_DARK = ['3842:2068'];   // EVGA RTX 2060 KO (06G-P4-2068)
 function hwRoute(it) {
   const O = S.orgb || { state: 0, ctls: [] }, ctls = O.ctls || [], vid = (it.id || '').slice(0, 4);
   const lc = x => (x || '').toLowerCase();
@@ -5292,20 +5295,21 @@ function hwRoute(it) {
   if ((it.cat === 'board' || (it.cat === 'usb' && vid === '1462')) && S.msi) return S.msi_own ? { cls: 'off', text: t('hw.own') } : { cls: 'on', text: t('hw.haku') };
   if (it.cat === 'ram' && S.sticks > 0) { const L = ramSrc(); return { cls: L.includes('unsure') ? 'warn' : L.every(x => x === 'other') ? 'off' : 'on', text: ramSrcText() }; }
   // a Corsair LCD by its whole id (drv_corsairlcd.c MODELS): Corsair's other devices are not haku's own
-  const own = { '31E3': 'wooting', '1B80': 'wooting', '37FA': 'nlusb' }[vid] || (/^1B1C:0C(4E|39|33|42)$/i.test(it.id || '') ? 'corsairlcd' : '');
+  const own = { '31E3': 'wooting', '1B80': 'wooting', '37FA': 'nlusb' }[vid] || (/^1B1C:0C(4E|39|33|42)$/i.test(it.id || '') ? 'corsairlcd'
+    : /^(0951:(16D7|16DE|1727|16E5)|03F0:(0D8F|0F8F|0591))$/i.test(it.id || '') ? 'hyperx' : '');
   // the iCUE LINK hub (link.c): its LEDs are a device once its control is on (Cooling, beta)
   if (/^1B1C:0C3F$/i.test(it.id || '')) {
     const ds = S.ext.devs.filter(d => d.kind === 'icuelink');
     return cv('link', 'ctl', '0') !== '1' ? { cls: 'warn', text: t('hw.lk.ctl'), act: 'lk' } : !ds.length ? { cls: 'warn', text: t('hw.haku.add'), act: 'scan' }
       : ds.every(d => d.own) ? { cls: 'off', text: t('hw.own') } : { cls: 'on', text: t('hw.haku') };
   }
-  // a Wooting not added as haku's own may be lit through OpenRGB (below); the others are told to find it under Devices
+  // a Wooting or HyperX not added as haku's own may be lit through OpenRGB (below); the others are told to find it under Devices
   let ownAdd = null;
   if (own) {
-    const ds = S.ext.devs.filter(d => d.kind === own && lc(d.host).startsWith(lc(own === 'corsairlcd' ? it.id : vid)));
+    const ds = S.ext.devs.filter(d => d.kind === own && lc(d.host).startsWith(lc(own === 'corsairlcd' || own === 'hyperx' ? it.id : vid)));
     if (ds.length) return ds.every(d => d.own) ? { cls: 'off', text: t('hw.own') } : { cls: 'on', text: t('hw.haku') };
     ownAdd = { cls: 'warn', text: t('hw.haku.add'), act: 'scan' };
-    if (own !== 'wooting') return ownAdd;
+    if (own !== 'wooting' && own !== 'hyperx') return ownAdd;
   }
   // through the maker's own app (Synapse, GG, G HUB), when one of its devices is added
   const bridge = { '1532': ['razer', 'Razer Synapse'], '1038': ['steelseries', 'SteelSeries GG'], '046D': ['logitech', 'Logitech G HUB'] }[vid];
@@ -5331,6 +5335,7 @@ function hwRoute(it) {
   if (it.cat === 'ram' && S.pawnio === 2) return { cls: 'warn', text: t('hw.pawnio.busy') };   // being installed
   if (it.cat === 'ram' && !S.pawnio) return { cls: 'warn', text: t('hw.pawnio'), act: 'pawnio' };
   if (it.cat === 'gpu' && /^(nvidia|amd|intel)$/i.test(it.maker || '')) return { cls: 'off', text: t('hw.none') };   // reference cards
+  if (it.cat === 'gpu' && GPU_DARK.includes((it.sub || '').toUpperCase())) return { cls: 'off', text: t('hw.none') };
   if (O.state === 4) return { cls: 'warn', text: t('hw.orgb.need'), act: 'setup' };
   if (O.state === 3) return { cls: 'warn', text: t('hw.orgb.off'), act: 'check' };
   if (O.state < 2) return { cls: 'off', text: t('hw.looking') };

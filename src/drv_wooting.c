@@ -136,7 +136,7 @@ static int take(HANDLE h, USHORT pid, int index, int v3, const HIDP_CAPS *caps, 
 static void product(HANDLE h, USHORT pid, char *out, int cap) {
     wchar_t w[64] = L"";
     if (!HidD_GetProductString(h, w, sizeof(w)) || !w[0]) { snprintf(out, cap, "Wooting %04X", pid); return; }
-    WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cap, NULL, NULL);
+    if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cap, NULL, NULL)) snprintf(out, cap, "Wooting %04X", pid);   // too long: unterminated
 }
 
 static int wt_open(ext_dev *d) {

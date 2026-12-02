@@ -226,6 +226,9 @@ void logf_(const char *fmt, ...) {
 // [layout] switch of Nanoleaf controller k: nanoleaf_enabled, nanoleaf2_enabled...
 static void nano_key(int k, char *out, int cap) { if (k) snprintf(out, cap, "nanoleaf%d_enabled", k + 1); else snprintf(out, cap, "nanoleaf_enabled"); }
 
+// LEDs on memory stick st as it sits on the bus: 8, or what an older ENE controller has (5); 8 with no sticks found
+static int stick_leds(int st) { return have_ene && st < ene_count() ? ene_leds(st) : 8; }
+
 // ---- scene layout: RAM0 bottom->top, RAM1 bottom->top, then GPU left->right
 static void build_scene(void) {
     gpu_leds  = cfg_geti("layout", "gpu_leds", 8);
@@ -265,15 +268,18 @@ static void build_scene(void) {
     memset(&s, 0, sizeof(s));
     int unit[MAX_ZONES];
     for (int z = 0; z < MAX_ZONES; z++) unit[z] = z;
-    int total = sticks * 8 + glit;
+    int sl[2] = { 0, 0 }, ram_total = 0;
+    for (int st = 0; st < sticks; st++) ram_total += sl[st] = stick_leds(st ^ ram_swap);
+    int total = ram_total + glit;
     if (total == 0) total = 1;
     int k = 0;
-    for (int st = 0; st < sticks; st++)
-        for (int i = 0; i < 8; i++, k++) {
+    for (int st = 0, z = 0; st < sticks; st++)
+        for (int i = 0; i < sl[st]; i++, k++, z++) {
             led_t *l = &s.leds[s.count++];
+            float f = sl[st] > 1 ? (float)i / (sl[st] - 1) : 0;
             l->dev = st ? DEV_RAM1 : DEV_RAM0; l->index = i; l->zone = ZONE_RAM;
-            l->x = 0.06f + st * 0.08f; l->y = 0.9f - i * 0.8f / 7; l->fill = i / 7.0f;
-            l->path = (float)k / total; l->zpath = (float)(st * 8 + i) / (sticks * 8);
+            l->x = 0.06f + st * 0.08f; l->y = 0.9f - f * 0.8f; l->fill = f;
+            l->path = (float)k / total; l->zpath = (float)z / ram_total;
         }
     for (int i = 0; i < glit; i++, k++) {
         led_t *l = &s.leds[s.count++];
@@ -534,7 +540,7 @@ static unsigned __stdcall render_thread(void *p) {
             }
             case DEV_RAM0: case DEV_RAM1: {
                 int st = (l->dev == DEV_RAM1) ^ ram_swap;
-                ram[st][ram_rev ? 7 - l->index : l->index] = led_fix(c, FIX_RAM); rn[st] = 8;
+                ram[st][ram_rev ? stick_leds(st) - 1 - l->index : l->index] = led_fix(c, FIX_RAM); rn[st] = 8;
                 break;
             }
             default: break;

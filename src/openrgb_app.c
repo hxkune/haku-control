@@ -187,6 +187,11 @@ static int driven_directly(const char *name) {
         const char *k = cfg_get(sec, "kind", NULL);
         const ext_driver *d = k && _stricmp(k, "openrgb") ? ext_driver_by_kind(k) : NULL;
         if (!d) continue;
+        if (!_stricmp(k, "hyperx")) {   // a few HyperX models only: that one by its name, the brand's memory and headsets stay OpenRGB's
+            char nm[96]; snprintf(nm, sizeof(nm), "%s", cfg_get(sec, "name", "")); _strlwr_s(nm, sizeof(nm));
+            if (strlen(nm) >= 8 && (strstr(n, nm) || (strlen(n) >= 8 && strstr(nm, n)))) return 1;
+            continue;
+        }
         char brand[32]; snprintf(brand, sizeof(brand), "%s", d->title); _strlwr_s(brand, sizeof(brand));
         char *sp = strchr(brand, ' '); if (sp) *sp = 0;   // "Philips Hue" -> philips, "Nanoleaf USB" -> nanoleaf
         if (strlen(brand) >= 3 && strstr(n, brand)) return 1;
