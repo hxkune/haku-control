@@ -58,6 +58,8 @@ rem the folder for files run with admin rights, and a program started without th
 call :one safetmp  tools\sim\safetmp_test.c advapi32.lib
 rem "Invite friends" (the paid build only) against a scripted site: nothing leaves the PC
 if exist pro\referral.c call :one referral /DREF_TEST pro\referral.c src\netutil.c ws2_32.lib winhttp.lib bcrypt.lib wintrust.lib crypt32.lib advapi32.lib
+rem Pro without keys (the paid build only): sign-in by e-mail, Stripe checkout, old keys moved, against a scripted site
+if exist pro\license.c call :one license /DLIC_TEST pro\license.c src\netutil.c ws2_32.lib winhttp.lib bcrypt.lib wintrust.lib crypt32.lib advapi32.lib shell32.lib ole32.lib
 rem voice control (the paid build only): the phrase finder, "Haku" at the start and the checks on the model answer, on made-up input
 if exist pro\voice.c call :one voice /DVOICE_TEST pro\voice.c src\netutil.c ws2_32.lib winhttp.lib bcrypt.lib wintrust.lib crypt32.lib advapi32.lib
 rem the phone page's server (the paid build only): one deadline per request, Content-Length, cut-short bodies; then the server on 127.0.0.1

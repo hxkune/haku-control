@@ -5588,8 +5588,10 @@ function updatePro() {
   let st = P.state === 'trial' ? (P.days <= 1 ? t('pro.trial.last') : t('pro.trial', P.days))
     : P.state === 'key' ? t(P.kind === 'gift' ? 'pro.on.gift' : P.life ? 'pro.on.life' : 'pro.on.sub') + (P.until ? ' ' + t('pro.until', P.until) : '')
     : t('pro.off');
-  if (P.kind === 'sub' && P.checked) st += ' · ' + t('pro.checked', P.checked);
+  const paid = P.kind === 'sub' || P.kind === 'acct';   // checked online: a subscription key, or a purchase this PC signed in to
+  if (paid && P.checked) st += ' · ' + t('pro.checked', P.checked);
   if (P.stale) st += ' · ' + t('pro.stale');
+  if (P.wait) st += ' ' + t('pro.wait');
   $('#pro-state').textContent = st;
   // the plans by their price per month, and what the longer ones save against single months; each opens its own checkout
   // nothing to buy over a key that never runs out: paid once, or a gift without an end date
@@ -5597,14 +5599,18 @@ function updatePro() {
   $('#pro-plans').innerHTML = [['m', 0], ['h', 25], ['y', 37], ['l', 0]].map(([k, save]) =>
     `<li><b>${t('pro.plan.' + k)}</b><span>${t('pro.plan.' + k + '.p')}</span>${save ? `<span class="pro-badge on">${t('pro.save', save)}</span>` : ''}<button class="btn small" data-plan="${k}"><span>${t('pro.plan.get')}</span></button></li>`).join('');
   const inp = $('#pro-key');
-  inp.placeholder = P.key ? t('pro.key.have', P.key) : t('pro.key.ph');
+  // the e-mail a purchase was paid with (a code is mailed to it), then that code; or a gift / old key
+  inp.placeholder = P.step ? t('pro.code.ph', P.mail) : P.kind === 'acct' ? t('pro.acct.have') : P.key ? t('pro.key.have', P.key) : t('pro.key.ph');
   inp.disabled = !!P.busy;
-  $('#pro-form button span').textContent = P.busy ? t('pro.busy') : t('pro.activate');
+  $('#pro-form button span').textContent = P.busy ? t('pro.busy') : t(P.step ? 'pro.signin' : 'pro.activate');
   $('#pro-form button').disabled = !!P.busy;
-  $('#pro-remove').classList.toggle('hidden', !P.key);
-  $('#pro-buy').classList.toggle('hidden', P.state === 'key' && P.kind === 'gift');
-  $('#pro-buy span').textContent = t(P.state === 'key' && P.kind === 'sub' ? (P.life ? 'pro.orders' : 'pro.manage') : 'pro.buy');
-  const err = $('#pro-err'); err.textContent = P.err || ''; err.classList.toggle('hidden', !P.err);
+  $('#pro-remove').classList.toggle('hidden', !P.key && P.kind !== 'acct');
+  if (!$('#pro-remove').classList.contains('confirm')) $('#pro-remove span').textContent = t(P.kind === 'acct' ? 'pro.signout' : 'pro.remove');
+  // a gift, or a purchase paid once on this PC's sign-in: nothing to buy or manage
+  $('#pro-buy').classList.toggle('hidden', P.state === 'key' && (P.kind === 'gift' || (P.kind === 'acct' && !!P.life)));
+  $('#pro-buy span').textContent = t(P.state === 'key' && paid ? (P.life ? 'pro.orders' : 'pro.manage') : 'pro.buy');
+  const msg = P.err || (P.ecode ? t('pro.e.' + P.ecode, P.mail) : '');
+  const err = $('#pro-err'); err.textContent = msg; err.classList.toggle('hidden', !msg);
   // a notice on top of the catalogue while it has lights that need Pro (the room's), and on the phone card
   const room = nanoOn() || S.bulbs.length > 0 || S.ext.devs.some(d => !pcDev(d));
   const want = proLocked() ? [room ? '#tab-devices' : '', '#phone-card'].filter(Boolean) : [];
@@ -5649,7 +5655,7 @@ function updateRef() {
   $('#ref-state').classList.toggle('hidden', !R.code);
   put('#ref-code', R.discount || ''); $('#ref-code-row').classList.toggle('hidden', !R.discount);
   // the code is for a new subscription: with one running, the shop has nowhere to take it
-  $('#ref-use').classList.toggle('hidden', !!(S.pro && S.pro.state === 'key' && S.pro.kind === 'sub'));
+  $('#ref-use').classList.toggle('hidden', !!(S.pro && S.pro.state === 'key' && (S.pro.kind === 'sub' || S.pro.kind === 'acct')));
   const err = $('#ref-err'); err.textContent = R.err ? t('ref.err.' + (R.err === 'busy' ? 'busy' : 'net')) : ''; err.classList.toggle('hidden', !R.err);
 }
 $('#ref-join').addEventListener('click', () => { send({ cmd: 'ref_join' }); S.ref.busy = 1; S.ref.err = ''; updateRef(); });
@@ -5662,7 +5668,7 @@ $('#ref-use').addEventListener('click', () => send({ cmd: 'open', what: 'pro' })
 $('#pro-remove').addEventListener('click', () => {
   const b = $('#pro-remove');
   if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.querySelector('span').textContent = t('preset.delete.sure'); return; }
-  b.classList.remove('confirm'); b.querySelector('span').textContent = t('pro.remove');
+  b.classList.remove('confirm'); b.querySelector('span').textContent = t(S.pro && S.pro.kind === 'acct' ? 'pro.signout' : 'pro.remove');
   send({ cmd: 'pro_key', key: '' });
 });
 

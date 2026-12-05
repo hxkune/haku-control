@@ -2162,6 +2162,23 @@
     ok(shut('#pro-plans'), 'the plans are offered over a gift key without an end date');
     STATE.pro = { ...STATE.pro, until: '2027-12-31' }; emit(STATE); await wait(80);
     ok(!shut('#pro-plans'), 'a gift key that ends is not offered the plans');
+    // signing in on another PC: the e-mail paid with, then the code mailed to it
+    const key = $('#pro-key'), btn = () => $('#pro-form button span').textContent, err = () => shut('#pro-err') ? '' : $('#pro-err').textContent;
+    STATE.pro = { ...pro, on: 0, state: 'free', kind: '', step: 1, mail: 'a@example.com' }; emit(STATE); await wait(80);
+    ok(key.placeholder === t('pro.code.ph', 'a@example.com') && btn() === t('pro.signin') && shut('#pro-remove') && !err(), 'a code was mailed: ' + key.placeholder + ' / ' + btn());
+    STATE.pro = { ...STATE.pro, ecode: 'code' }; emit(STATE); await wait(80);
+    ok(err() === t('pro.e.code'), 'a wrong code says: ' + err());
+    STATE.pro = { ...STATE.pro, step: 0, mail: '', ecode: 'signed_out' }; emit(STATE); await wait(80);
+    ok(err() === t('pro.e.signed_out') && key.placeholder === t('pro.key.ph') && btn() === t('pro.activate'), 'a PC whose place was taken: ' + err());
+    // a subscription this PC signed in to: checked, managed on the site, signed out here, no code to take
+    STATE.pro = { ...pro, on: 1, state: 'key', kind: 'acct', plan: 'y', checked: '2026-12-02', ecode: '' }; emit(STATE); await wait(80);
+    ok(ps().startsWith(t('pro.on.sub')) && ps().includes(t('pro.checked', '2026-12-02')) && ps().endsWith(' / ' + t('pro.manage')), 'a signed-in subscription reads: ' + ps());
+    ok(key.placeholder === t('pro.acct.have') && !shut('#pro-remove') && $('#pro-remove span').textContent === t('pro.signout') && shut('#ref-use') && !err(), 'signed in: ' + key.placeholder + ' / ' + $('#pro-remove span').textContent);
+    STATE.pro = { ...STATE.pro, wait: 1 }; emit(STATE); await wait(80);
+    ok($('#pro-state').textContent.endsWith(' ' + t('pro.wait')), 'a checkout open in the browser: ' + $('#pro-state').textContent);
+    // paid once: nothing to buy or manage
+    STATE.pro = { ...STATE.pro, wait: 0, plan: 'l', life: 1 }; emit(STATE); await wait(80);
+    ok(ps().startsWith(t('pro.on.life')) && shut('#pro-buy') && shut('#pro-plans') && !shut('#pro-remove'), 'a signed-in lifetime: ' + ps());
     STATE.ref = ref; STATE.pro = pro; STATE.update = upd; setCfg('general', 'notes_seen', ''); emit(STATE); await wait(80);
     // without a paid key: four plans by their price per month, the two longer ones say what they save
     const plans = $$('#pro-plans li').map(li => li.textContent);

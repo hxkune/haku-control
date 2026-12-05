@@ -44,7 +44,7 @@ static void section(buf_t *b, const char *title) { put(b, "\r\n=================
 // a settings key whose value must not leave the PC
 static int secret_key(const char *k) {
     char l[64]; snprintf(l, sizeof(l), "%s", k); _strlwr_s(l, sizeof(l));
-    return strstr(l, "key") || strstr(l, "token") || strstr(l, "secret") || strstr(l, "pass") || strstr(l, "pin") || strstr(l, "mail");
+    return strstr(l, "key") || strstr(l, "token") || strstr(l, "secret") || strstr(l, "pass") || strstr(l, "pin") || strstr(l, "mail") || !strcmp(l, "buy");   // [pro] buy claims a purchase
 }
 
 static void add_settings(buf_t *b) {
