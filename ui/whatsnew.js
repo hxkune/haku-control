@@ -3,6 +3,13 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.99',
+    en: ['Pro without license keys: pick a plan, pay on Stripe’s page, and Pro turns on by itself in a few seconds. On another PC, type the e-mail you paid with and the 6-digit code mailed to it. One purchase covers up to 3 PCs.',
+      'Manage subscription opens Stripe’s page, where you can change the card or cancel. Your Lemon Squeezy key keeps working and moves to an account on its own; gift keys stay as they are.'],
+    ru: ['Pro без ключей: выберите план, оплатите на странице Stripe, и Pro включится сам через несколько секунд. На другом ПК введите e-mail, с которого платили, и 6-значный код из письма. Одна покупка — до 3 ПК.',
+      '«Управлять подпиской» открывает страницу Stripe, где можно сменить карту или отменить подписку. Ключ Lemon Squeezy продолжает работать и сам переходит в аккаунт; подарочные ключи остаются как были.'],
+    fr: ['Pro sans clé de licence : choisissez une offre, payez sur la page de Stripe, et Pro s’active tout seul en quelques secondes. Sur un autre PC, saisissez l’e-mail utilisé pour payer et le code à 6 chiffres envoyé à cette adresse. Un achat couvre jusqu’à 3 PC.',
+      'Gérer l’abonnement ouvre la page de Stripe, pour changer de carte ou résilier. Votre clé Lemon Squeezy continue de fonctionner et passe d’elle-même sur un compte ; les clés cadeau restent telles quelles.'] },
   { v: '0.4.98',
     en: ['More devices, all experimental (checked against simulators only, reports welcome): more MSI boards on the Mystic Light protocol (e.g. MAG B550 TOMAHAWK, MPG Z690 CARBON WIFI, MAG B650 TOMAHAWK WIFI), older ENE memory (G.Skill Trident Z RGB, T-Force Delta RGB), HyperX Pulsefire FPS Pro, Core and Haste mice and the Alloy Origins keyboard.',
       'Pro: Magic Home / Zengge controllers and bulbs, Shelly colour lights (RGBW2, Bulb RGBW, Plus RGBW PM) and TP-Link Kasa colour bulbs and strips, found under Devices → Find devices. Also experimental.',
