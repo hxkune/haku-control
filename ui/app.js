@@ -4362,7 +4362,7 @@ function buildDevices() {
           <div class="pc-only" style="display:flex;gap:10px;align-items:center;margin:4px 0;flex-wrap:wrap"><button class="btn small ghost dev-media" type="button"><span>${t('tx.pick')}</span></button><button class="btn small ghost dev-build" type="button"><span>${t('tx.build')}</span></button><span class="muted dev-media-name">${esc(cv(sec, 'media', '').split(/[\\/]/).pop())}</span></div>
           <label class="check"><input type="checkbox" class="dev-follow" ${cv(sec, 'screen_follow', '1') !== '0' ? 'checked' : ''}><span></span><em>${t('tx.follow')}</em></label>
           <p class="hint">${t('tx.note')}</p>` : ''}
-        ${d.kind === 'corsairlcd' ? `<div class="pc-only" style="display:flex;gap:10px;align-items:center;margin:4px 0;flex-wrap:wrap"><button class="btn small ghost dev-media" type="button"><span>${t('tx.pick')}</span></button><button class="btn small ghost dev-build" type="button"><span>${t('tx.build')}</span></button><span class="muted dev-media-name">${esc(cv(sec, 'media', '').split(/[\\/]/).pop())}</span></div>
+        ${d.kind === 'corsairlcd' ? `<div class="pc-only" style="display:flex;gap:10px;align-items:center;margin:4px 0;flex-wrap:wrap"><button class="btn small ghost dev-media" type="button"><span>${t('tx.pick')}</span></button><button class="btn small ghost dev-build" type="button"><span>${t('tx.build')}</span></button><span class="muted dev-media-name">${esc(cv(sec, 'media', '').split(/[\\/]/).pop())}</span></div><p class="dev-info">${t('cl.lights')}</p>
           <label class="check"><input type="checkbox" class="dev-follow" ${cv(sec, 'screen_follow', '1') !== '0' ? 'checked' : ''}><span></span><em>${t('tx.follow')}</em></label>
           ${S.pro ? `<div class="lcd-live pc-only"><label class="num"><span>${t('lcd.live')} <span class="beta" title="${t('lcd.beta.t')}">${t('fans.beta')}</span></span><select class="select dev-live" data-sec="${sec}"${proLocked() ? ' disabled' : ''}>${lcdOpts(sec)}</select></label>
             <button class="btn small ghost dev-lcd" type="button"><span>${t('lcd.layouts')}</span></button></div>
@@ -5862,7 +5862,7 @@ function checkRows() {
     const ext = OFF_ROW.ext(d);
     // a screen's picture file gone (devices.c mx): read again at each start, so the screen keeps its own display
     if (isScreen(d) && d.enabled && d.mx) row('media', ext.n, t('dchk.media', cv('dev.' + d.id, 'media', '').split(/[\\/]/).pop()), t('dchk.media.do'), 'open', ext.h);
-    if (d.kind === 'openrgb' && d.enabled && d.cap === 6) { row('two', ext.n, t('cap.6'), t('dchk.cap6.do'), 'open', ext.h); continue; }
+    if (d.kind === 'openrgb' && d.enabled && d.cap >= 6) { row('two', ext.n, t('cap.' + d.cap), t('dchk.cap' + d.cap + '.do'), 'open', ext.h); continue; }
     // seen twice maybe (the pair haku guesses), both lit, and nobody said whether it is one device: pathSet stores same=
     const pair = d.kind === 'openrgb' && d.enabled && !d.same && raw(d).same == null ? pathPairs(d).filter(n => n.enabled && !n.own) : [];
     if (pair.length) row('two', ext.n, t('dchk.pair', pair.map(n => n.name).join(', ')), t('dchk.pair.do'), 'open', ext.h);

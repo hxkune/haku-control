@@ -1389,6 +1389,7 @@
     STATE.ext.devs.push({ ...clDev('Corsair iCUE LINK LCD · screen · USB'), mx: 1 }); STATE.cfg['dev.15'] = { kind: 'corsairlcd', media: 'C:\\pics\\cat.hlcd' };
     STATE.ext.kinds.push({ kind: 'corsairlcd', title: 'Corsair LCD', per_led: 0 });   // drv_corsairlcd.c's title: its first word pairs it with OpenRGB's Corsair devices
     kb.online = 0; gpu.cap = 6; Object.assign(mouse, { cap: 4, online: 0 });
+    STATE.ext.devs.push({ ...gpu, id: 16, name: 'Corsair iCUE Link System Hub', cap: 7, online: 0 });   // drv_openrgb.c same_as: in the list twice
     STATE.prof = { err: 1, id: 2, n: 1 }; STATE.fans.wd = [3, 0];
     sent.length = 0; await fanEmit();
     const rows = [...$$('#dchk-list .found-row')].map(r => ({ k: r.querySelector('.kind').textContent, s: r.querySelector('.what').textContent, a: r.querySelector('[data-a]').dataset.a }));
@@ -1397,6 +1398,7 @@
     ok(has('media', t('dchk.media', 'cat.hlcd'), t('dchk.media.do'), 'open'), 'a screen\'s file gone: ' + all);
     ok(has('off', kb.name, t('dchk.off.orgb'), 'open'), 'an OpenRGB device not reachable: ' + all);
     ok(has('two', t('cap.6'), t('dchk.cap6.do'), 'open'), 'one that is the same device as another: ' + all);
+    ok(has('two', t('cap.7'), t('dchk.cap7.do'), 'open'), 'one controller in the list twice: ' + all);
     ok(has('two', t('dchk.pair', 'Corsair iCUE LINK LCD'), t('dchk.pair.do'), 'open') && rows.some(r => r.s.startsWith(ram.name)), 'the path question never answered: ' + all);
     ok(has('cap', mouse.name, t('dchk.cap4.do'), 'open') && !rows.some(r => r.k === t('dchk.c.off') && r.s.startsWith(mouse.name)), 'not supported, not told as unreachable too: ' + all);
     ok(has('left', t('prof.label'), t('dchk.prof.do'), 'prof'), 'a profile not saved: ' + all);
@@ -1418,6 +1420,7 @@
     const card = () => $('#dev-st-15').closest('.card');
     ok(card().querySelector('.dev-build') && card().querySelector('.dev-media') && card().querySelector('.dev-follow')?.checked && !card().querySelector('.dev-theme'), 'the card: ' + card().innerHTML.slice(0, 200));
     ok(!card().querySelector('.live, .zone, .dev-type, .dev-cal, .dev-ident') && t('cl.note') !== 'cl.note' && card().textContent.includes(t('cl.note')), 'the screen card has light settings or no note');
+    ok(t('cl.lights') !== 'cl.lights' && card().textContent.includes(t('cl.lights')), 'the screen card does not say where the cooler\'s lights are');   // report 182018bfd3
     ok(card().querySelector('.dev-chk')?.textContent === t('chk.none'), 'the check level on the card: ' + card().querySelector('.dev-chk')?.textContent);
     ok(gdWhyNot(STATE.ext.devs.at(-1)) === t('gd.t.screen'), 'the test colour offered for a screen');
     card().querySelector('.dev-follow').click(); ok(sets('dev.15', 'screen_follow').some(o => +o.v === 0), 'the switch did not save: ' + JSON.stringify(sent));

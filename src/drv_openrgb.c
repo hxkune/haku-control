@@ -333,6 +333,19 @@ static void why_not(ext_dev *d, int cap, const char *msg) {
     d->cap = cap;
 }
 
+// another enabled device on the same OpenRGB with controller number sub and c's name and place (when both are
+// known): its dev.N, 0: none. below: only devices listed before d (a lower number)
+static int same_as(const ext_dev *d, int sub, const ctrl_t *c, int below) {
+    for (int i = 1; i <= 64 && (!below || i < d->id); i++) {
+        char s[16]; snprintf(s, sizeof(s), "dev.%d", i);
+        const char *loc = cfg_get(s, "loc", "");
+        if (i != d->id && !_stricmp(cfg_get(s, "kind", ""), "openrgb") && !strcmp(cfg_get(s, "host", ""), d->host) &&
+            atoi(cfg_get(s, "sub", "-1")) == sub && strcmp(cfg_get(s, "enabled", "1"), "0") &&
+            !strcmp(cfg_get(s, "match", cfg_get(s, "name", "")), c->name) && (!loc[0] || !c->location[0] || !strcmp(loc, c->location))) return i;
+    }
+    return 0;
+}
+
 static int orgb_open(ext_dev *d) {
     d->cap = CAP_NONE;
     unsigned count = 0;
@@ -362,15 +375,22 @@ static int orgb_open(ext_dev *d) {
             snprintf(msg, sizeof(msg), "OpenRGB · %d controllers named '%s', can't tell which", same, want);
             why_not(d, CAP_AMBIGUOUS, msg); goto fail;
         }
+        if (idx >= 0 && !read_ctrl(s, (unsigned)idx, c)) idx = -1;
         if (idx >= 0 && idx != ci) {
+            char v[16]; snprintf(v, sizeof(v), "%d", idx + (part >= 0 ? (part + 1) * PART_STEP : 0));
+            // moved onto the number of another device of this controller: this one is the copy, its number not written
+            if (same_as(d, atoi(v), c, 0)) goto twice;
             logf_("dev.%d (openrgb): '%s' is now number %d", d->id, want, idx);
             // the new number kept, so the scan shows it added and it is not added a second time (two streams flash it)
-            char v[16]; snprintf(v, sizeof(v), "%d", idx + (part >= 0 ? (part + 1) * PART_STEP : 0));
             cfg_set(sec, "sub", v); cfg_save_if_dirty(); ext_reload();   // reopened once under the new number
         }
-        if (idx >= 0 && !read_ctrl(s, (unsigned)idx, c)) idx = -1;
     }
     if (idx < 0) goto fail;
+    // the same controller (and connector) as a device listed before this one: two streams would flash it
+    // (report 182018bfd3: one hub twice)
+    if (same_as(d, idx + (part >= 0 ? (part + 1) * PART_STEP : 0), c, 1)) {
+twice:  why_not(d, CAP_TWICE, "OpenRGB · this controller is in the list twice: remove this one"); goto fail;
+    }
     if (!want[0]) { cfg_set(sec, "match", c->name); cfg_save_if_dirty(); }
     if (c->location[0] && strcmp(wloc, c->location)) { cfg_set(sec, "loc", c->location); cfg_save_if_dirty(); }
     // ARGB headers sized as chosen in the window; then read again, with their LEDs

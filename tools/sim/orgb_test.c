@@ -271,6 +271,36 @@ int main(void) {
     d = dev(6, 40);
     CHECK(!drv_openrgb.open(d) && d->cap == CAP_AMBIGUOUS, "sticks: no place known, two of the name: not guessed");
     done(d, LEAVE_KEEP);
+    // one controller in the list twice (report 182018bfd3): the later one is not opened, the first still is
+    cfg_set("dev.5", "kind", "openrgb"); cfg_set("dev.5", "host", HOST);
+    cfg_set("dev.9", "match", "Test Stick"); cfg_set("dev.9", "loc", "I2C: PIIX4, address 0x59");
+    counts(11);
+    d = dev(9, 11);
+    CHECK(!drv_openrgb.open(d) && d->cap == CAP_TWICE && strstr(d->info, "twice") && counts(11).mode == 0, "twice: the later one not opened, nothing sent");
+    done(d, LEAVE_KEEP);
+    cfg_set("dev.9", "sub", "10");
+    d = dev(9, 10);   // the same after a renumbering: its number moved onto the first one's
+    CHECK(!drv_openrgb.open(d) && d->cap == CAP_TWICE && !strcmp(cfg_get("dev.9", "sub", ""), "10"), "twice: also once renumbered onto it, its number not written");
+    done(d, LEAVE_KEEP);
+    // the first one's number old, the later one at the controller's: the one moving onto the other's is the copy
+    cfg_set("dev.5", "sub", "10"); cfg_set("dev.9", "kind", "openrgb"); cfg_set("dev.9", "host", HOST); cfg_set("dev.9", "sub", "11");
+    d = dev(5, 10);
+    CHECK(!drv_openrgb.open(d) && d->cap == CAP_TWICE && !strcmp(cfg_get("dev.5", "sub", ""), "10"), "twice: the first one moving onto the later one's number is the copy");
+    done(d, LEAVE_KEEP);
+    cfg_set("dev.9", "loc", "I2C: PIIX4, address 0x58");   // a stick at another place under that old number: not this one
+    d = dev(5, 10);
+    CHECK(drv_openrgb.open(d) && !strcmp(cfg_get("dev.5", "sub", ""), "11"), "twice: a same-named stick at another place is not a copy");
+    done(d, LEAVE_KEEP);
+    cfg_set("dev.9", "kind", ""); cfg_set("dev.9", "loc", "I2C: PIIX4, address 0x59");
+    cfg_set("dev.5", "enabled", "0");
+    d = dev(9, 11);
+    CHECK(drv_openrgb.open(d), "twice: the first switched off, the other opens");
+    done(d, LEAVE_KEEP);
+    d = dev(5, 11);
+    cfg_set("dev.5", "enabled", "1");
+    CHECK(drv_openrgb.open(d), "twice: the first one opens");
+    done(d, LEAVE_KEEP);
+    cfg_set("dev.5", "kind", "");
 
     // a board's two connectors: the mode set by the first, taken by the second, given back by the last
     counts(12);

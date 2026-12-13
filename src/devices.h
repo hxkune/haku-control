@@ -25,7 +25,7 @@ enum { LEAVE_OFF, LEAVE_KEEP, LEAVE_RESTORE };
 // What a device can show, set by its driver on open (shown on its card): not stated, effects frame by frame, its
 // effects through a mode that is not made for it (may fade at each colour), one steady colour only, no mode haku
 // can set, a mode that did not take, several controllers of its name with none to tell them apart
-enum { CAP_NONE, CAP_EFFECTS, CAP_EXPERIMENTAL, CAP_STEADY, CAP_UNSUPPORTED, CAP_FAILED, CAP_AMBIGUOUS };
+enum { CAP_NONE, CAP_EFFECTS, CAP_EXPERIMENTAL, CAP_STEADY, CAP_UNSUPPORTED, CAP_FAILED, CAP_AMBIGUOUS, CAP_TWICE };
 
 // OpenRGB: a board's ARGB connector as a device of its own, sub = controller + ORGB_PART_STEP x (zone + 1)
 #define ORGB_PART_STEP 1000
