@@ -2388,6 +2388,19 @@
     } finally { motionBack(w); }
   });
 
+  test('the window behind others: no endless animation runs on (the nav dot repainted the nav each frame, half a core)', async () => {
+    await fresh();
+    const w = motionWas(), body = document.body;
+    const run = () => document.getAnimations().filter(a => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity)
+      .map(a => (a.animationName || 'animation') + ' on ' + (a.effect.target?.tagName || '?').toLowerCase());
+    try {
+      shown(true); motion('1'); showTab('home'); await wait(300);
+      ok(run().length, 'nothing endless running in front, so this checks nothing');
+      body.classList.add('idle'); await wait(0);
+      ok(!run().length, 'still running behind other windows: ' + run().join(', '));
+    } finally { body.classList.remove('idle'); motionBack(w); }
+  });
+
   test('the intro: a key before it has loaded opens the page at once, the background ends it, stalled frames end it in bounded time', async () => {
     const open = async () => {
       const fr = document.createElement('iframe');

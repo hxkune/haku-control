@@ -1105,7 +1105,8 @@ nav button:active, .power:active, .fx:active, .seg button:active, .kbd:active { 
 /* the window behind others: the endless animations hold still and the background light changes without fading
    (each fade repaints the whole window for over a second) */
 body.idle .ambient i, body.idle .ambient i b, :root[data-theme="bubblegum"] body.idle *,
-:root[data-theme="kyoka"] body.idle *, :root[data-theme="verity"] body.idle *, body.idle .brand .logo, body.idle .brand .logo::after, body.idle .fanic .fb { animation-play-state: paused !important; }
+:root[data-theme="kyoka"] body.idle *, :root[data-theme="verity"] body.idle *, body.idle .brand .logo, body.idle .brand .logo::after, body.idle .fanic .fb,
+body.idle nav /* its dot breathes by repainting the nav each frame: half a core behind other windows (0.4.71-0.4.99) */ { animation-play-state: paused !important; }
 body.idle .ambient { transition: none; }
 body.calm .ambient i, body.calm .card.pdlg, body.calm .popover, body.calm .wizard, body.calm .wz-step.on,
 body.calm .hero-menu, body.calm .acc-form, body.calm .prof-menu, body.calm .chip-pop, body.calm .undo,
