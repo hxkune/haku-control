@@ -3,6 +3,16 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.100',
+    en: ['The window no longer keeps the processor busy behind other windows: the breathing dot in the side menu redrew it all the time, now it holds still there like the other animations.',
+      'With “Haku” listening, music or a game no longer keeps speech recognition busy: sound that goes on without a pause is checked once, not every 8 seconds. The hotkey and the held logo hear everything as before.',
+      'One OpenRGB controller added twice under Devices no longer flickers: the copy stays off and says to remove it. The Corsair screen card says the cooler’s lights are a device of their own.'],
+    ru: ['Окно больше не нагружает процессор, когда оно за другими окнами: «дышащая» точка в боковом меню постоянно его перерисовывала, теперь она там замирает, как и остальные анимации.',
+      'Когда включено «Хаку», музыка или игра больше не загружают распознавание речи: звук без пауз проверяется один раз, а не каждые 8 секунд. Горячая клавиша и зажатый логотип слышат всё, как раньше.',
+      'Один контроллер OpenRGB, добавленный в «Устройства» дважды, больше не мигает: копия не включается и предлагает её удалить. Карточка экрана Corsair говорит, что подсветка кулера — отдельное устройство.'],
+    fr: ['La fenêtre ne fait plus travailler le processeur derrière les autres fenêtres : le point qui respire dans le menu latéral la redessinait sans cesse, il s’y fige maintenant comme les autres animations.',
+      'Avec « Haku » à l’écoute, la musique ou un jeu n’occupent plus la reconnaissance vocale : un son continu est vérifié une fois, pas toutes les 8 secondes. Le raccourci et le logo maintenu entendent tout, comme avant.',
+      'Un contrôleur OpenRGB ajouté deux fois dans Appareils ne clignote plus : la copie reste éteinte et propose de la retirer. La carte de l’écran Corsair indique que l’éclairage du refroidisseur est un appareil à part.'] },
   { v: '0.4.99',
     en: ['Pro without license keys: pick a plan, pay on Stripe’s page, and Pro turns on by itself in a few seconds. On another PC, type the e-mail you paid with and the 6-digit code mailed to it. One purchase covers up to 3 PCs.',
       'Manage subscription opens Stripe’s page, where you can change the card or cancel. Your Lemon Squeezy key keeps working and moves to an account on its own; gift keys stay as they are.'],
