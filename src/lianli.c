@@ -5,7 +5,9 @@
 // some group has a speed set (fans/ll_<mac>, 30..100 %) or is lit by haku (a light device of kind lianli, drv_lianli
 // below) is the transmitter opened: then each second it carries the clock broadcast the fans take as a host being
 // there, each such group's duty, and colours as uploads (a one-frame animation, tinyuz-compressed). With none of that
-// it stays closed and the fans run on their own, as before. The frame layouts come from
+// it stays closed and the fans run on their own, as before. Each group heard is added as a light device by itself,
+// as OpenRGB's controllers are ([lianli] auto = 0: not; [lianli] removed: the ones removed by hand, kept out). The
+// frame layouts come from
 // MarcusSanchez/FanControl.LianLiWireless, Yoinky3000/LL-Connect-Wireless and sgtaziz/lian-li-linux, the stream format
 // from sisong/tinyuz (all MIT, see THIRD_PARTY_NOTICES.md). Windows gives each dongle to one program at a time: while
 // the L-Connect service holds one, the page says so.
@@ -162,6 +164,44 @@ static void ll_beat(BYTE *pl, const BYTE *master, const SYSTEMTIME *t, int first
     b[36] = (BYTE)t->wHour; b[37] = (BYTE)t->wMinute; b[38] = (BYTE)t->wSecond;
     memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x14; memcpy(pl + 8, master, 6);
     if (first) { memset(pl + 14, 0x14, 50); memcpy(pl + 64, b + 50, 170); } else memcpy(pl + 14, b, 220);
+}
+
+// [lianli] removed: the groups removed by hand (their addresses), never added by themselves again
+static int removed_by_hand(const char *host) {
+    char q[32], all[1100];
+    snprintf(q, sizeof(q), "|%s|", host);
+    snprintf(all, sizeof(all), "|%s|", cfg_get("lianli", "removed", ""));
+    return strstr(all, q) != NULL;
+}
+void lianli_removed(const char *host) {
+    if (!host || !*host || removed_by_hand(host)) return;
+    char v[1024]; const char *old = cfg_get("lianli", "removed", "");
+    snprintf(v, sizeof(v), "%s%s%s", old, *old ? "|" : "", host);
+    cfg_set_and_save("lianli", "removed", v);
+}
+// a group heard on this PC's dongle is added as a light device by itself, as L-Connect shows it and as OpenRGB's
+// controllers are added ([lianli] auto = 0: never); once a run per group, one removed by hand left out
+static void auto_add(const ll_dev *d, int n, const BYTE *master) {
+    static BYTE seen[LL_GROUPS * 2][6]; static int nseen;
+    if (!cfg_geti("lianli", "auto", 1)) return;
+    for (int i = 0; i < n; i++) {
+        const ll_dev *v = &d[i]; int k = ll_model(v->model), was = 0;
+        if (memcmp(v->master, master, 6) || k < 0 || !v->n) continue;   // another PC's group, a model not known
+        for (int j = 0; j < nseen && !was; j++) was = !memcmp(seen[j], v->mac, 6);
+        if (was) continue;
+        if (nseen < LL_GROUPS * 2) memcpy(seen[nseen++], v->mac, 6);
+        char host[24], name[64];
+        snprintf(host, sizeof(host), "%02x:%02x:%02x:%02x:%02x:%02x", v->mac[0], v->mac[1], v->mac[2], v->mac[3], v->mac[4], v->mac[5]);
+        if (removed_by_hand(host)) continue;
+        int had = 0;
+        for (int id = 1; id <= 64 && !had; id++) {
+            char sec[16]; snprintf(sec, sizeof(sec), "dev.%d", id);
+            had = !_stricmp(cfg_get(sec, "kind", ""), "lianli") && !_stricmp(cfg_get(sec, "host", ""), host);
+        }
+        if (had) continue;
+        snprintf(name, sizeof(name), "Lian Li %s ×%d", LL_MODELS[k].name, v->n);
+        if (ext_add("lianli", host, -1, name, ll_leds(v))) logf_("lianli: added %s (%s) by itself", host, name);
+    }
 }
 
 #ifndef LL_TEST
@@ -400,6 +440,7 @@ static int poll(WINUSB_INTERFACE_HANDLE w, int *pages) {
     S.st = "ok"; S.err = 0; S.reported = rep; S.n = n; memcpy(S.master, m, 6); memcpy(S.d, d, sizeof(ll_dev) * n);
     LeaveCriticalSection(&cs);
     drive(d, n);
+    auto_add(d, n, m);
     return 1;
 }
 
@@ -574,6 +615,22 @@ const ext_driver drv_lianli = { "lianli", "Lian Li Wireless", 2, 1, lo_open, lo_
 #include <stdlib.h>
 // tinyuz's own memory decoder (tuz_dec.c, tuz_decompress_mem), cut to what the stream uses, to check tuz_pack
 typedef struct { const BYTE *p, *end; unsigned bits, n; } tz_r;
+// settings and ext_add as auto_add sees them: a few keys in memory
+static char K[32][2][1100]; static int nk, adds;
+static char *kv(const char *sec, const char *key, int make) {
+    char k[64]; snprintf(k, sizeof(k), "%s/%s", sec, key);
+    for (int i = 0; i < nk; i++) if (!strcmp(K[i][0], k)) return K[i][1];
+    if (!make || nk >= 32) return NULL;
+    strcpy_s(K[nk][0], sizeof(K[nk][0]), k); K[nk][1][0] = 0; return K[nk++][1];
+}
+const char *cfg_get(const char *sec, const char *key, const char *def) { char *v = kv(sec, key, 0); return v ? v : def; }
+int cfg_geti(const char *sec, const char *key, int def) { char *v = kv(sec, key, 0); return v ? atoi(v) : def; }
+void cfg_set_and_save(const char *sec, const char *key, const char *v) { strcpy_s(kv(sec, key, 1), 1100, v); }
+int ext_add(const char *kind, const char *host, int sub, const char *name, int leds) {
+    (void)sub; (void)name; (void)leds; char sec[16]; snprintf(sec, sizeof(sec), "dev.%d", ++adds);
+    cfg_set_and_save(sec, "kind", kind); cfg_set_and_save(sec, "host", host); return adds;
+}
+void logf_(const char *f, ...) { (void)f; }
 static int tz_get(tz_r *s, int k) {   // k type bits, LSB first
     int v = 0;
     for (int i = 0; i < k; i++) { if (!s->n) { assert(s->p < s->end); s->bits = *s->p++; s->n = 8; } v |= (s->bits & 1) << i; s->bits >>= 1; s->n--; }
@@ -618,6 +675,22 @@ int main(void) {
     memcpy(p + 28, (BYTE[]){ 0x66, 0x72, 0x06, 0x80, 0x07, 0x1c, 0, 0 }, 8); memcpy(p + 36, (BYTE[]){ 201, 201, 201, 0 }, 4);
     p += REC;          // a bad marker: skipped
     memcpy(p, ga, 6); p[41] = 0;
+    // groups heard are added by themselves, once; another dongle's, a model not known, one removed by hand, one
+    // already there and all of them with [lianli] auto = 0: not
+    {
+        ll_dev g[3]; memset(g, 0, sizeof(g));
+        memcpy(g[0].mac, ga, 6); memcpy(g[0].master, dongle, 6); g[0].model = 21; g[0].n = 3;   // SL x3
+        g[1] = g[0]; g[1].mac[5] = 0x01; memset(g[1].master, 0x11, 6);
+        g[2] = g[0]; g[2].mac[5] = 0x02; g[2].model = 99;
+        auto_add(g, 3, dongle); assert(adds == 1 && !strcmp(cfg_get("dev.1", "host", ""), "7c:9c:06:f5:17:e1"));
+        auto_add(g, 3, dongle); assert(adds == 1);
+        g[0].mac[5] = 0x03; lianli_removed("7c:9c:06:f5:17:03"); auto_add(g, 1, dongle); assert(adds == 1);
+        lianli_removed("7c:9c:06:f5:17:03"); assert(!strcmp(cfg_get("lianli", "removed", ""), "7c:9c:06:f5:17:03"));
+        g[0].mac[5] = 0x05; cfg_set_and_save("dev.9", "kind", "lianli"); cfg_set_and_save("dev.9", "host", "7c:9c:06:f5:17:05");
+        auto_add(g, 1, dongle); assert(adds == 1);
+        g[0].mac[5] = 0x04; cfg_set_and_save("lianli", "auto", "0"); auto_add(g, 1, dongle); assert(adds == 1);
+        cfg_set_and_save("lianli", "auto", "1"); auto_add(g, 1, dongle); assert(adds == 2);
+    }
     assert(ll_parse(r, sizeof(r), 1, d, 4, m, &rep) == 1 && rep == 3 && !memcmp(m, dongle, 6));
     assert(!memcmp(d[0].mac, ga, 6) && d[0].n == 3 && d[0].ch == 8 && d[0].type == 0);
     assert(d[0].rpm[0] == 0x672 && d[0].rpm[1] == 0x680 && d[0].rpm[2] == 0x71c && d[0].rpm[3] == 0 && d[0].duty[2] == 201);

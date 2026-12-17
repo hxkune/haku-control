@@ -131,6 +131,7 @@ int  orgbapp_exe(wchar_t *out, int running);
 int  orgbapp_auto(void);
 int  orgbapp_ensure(int (*answers)(void));   // 1: the SDK server answers (started if needed)
 void orgbapp_add_new(const orgb_ctl *c, int n);
+void lianli_removed(const char *host);   // lianli.c: a group removed by hand, not added by itself again
 void orgbapp_removed(const char *name);
 int  orgbapp_json(char *out, int cap);
 void orgbapp_stop(void);                      // OpenRGB started here closed (all its devices went back to their own lighting)

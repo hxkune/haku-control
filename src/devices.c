@@ -606,6 +606,7 @@ void ext_remove(int id) {
     char sec[16]; snprintf(sec, sizeof(sec), "dev.%d", id);
     if (!_stricmp(cfg_get(sec, "kind", ""), "openrgb"))   // not added by itself again
         orgbapp_removed(cfg_get(sec, "match", cfg_get(sec, "name", "")));
+    else if (!_stricmp(cfg_get(sec, "kind", ""), "lianli")) lianli_removed(cfg_get(sec, "host", ""));
     cfg_remove_section(sec);
     snprintf(sec, sizeof(sec), "zone.dev%d", id);
     cfg_remove_section(sec);
