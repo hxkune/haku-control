@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.103',
+    en: ['Motherboard fans: when haku gives a fan back to the board, it no longer takes the return as failed and writes the old speed again every 2 seconds (“the board did not take back the setting”).'],
+    ru: ['Вентиляторы материнской платы: когда haku возвращает вентилятор плате, он больше не считает возврат неудачным и не записывает старую скорость заново каждые 2 секунды («the board did not take back the setting»).'],
+    fr: ['Ventilateurs de la carte mère : quand haku rend un ventilateur à la carte, il ne croit plus à un échec et ne réécrit plus l’ancienne vitesse toutes les 2 secondes (« the board did not take back the setting »).'] },
   { v: '0.4.102',
     en: ['Lian Li wireless: groups lit by haku no longer go dark about 20 seconds later when the dongle leaves itself out of its replies (seen with TL fans).'],
     ru: ['Lian Li Wireless: группы, которые подсвечивает haku, больше не гаснут примерно через 20 секунд, когда приёмник перестаёт называть себя в ответах (замечено с вентиляторами TL).'],
