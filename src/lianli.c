@@ -166,6 +166,16 @@ static void ll_beat(BYTE *pl, const BYTE *master, const SYSTEMTIME *t, int first
     if (first) { memset(pl + 14, 0x14, 50); memcpy(pl + 64, b + 50, 170); } else memcpy(pl + 14, b, 220);
 }
 
+// the dongle a reply is from: its own record, else the transmitter's address (open), else the last one known. The
+// receiver leaves its own record out at times (TL fans, report 9eca1e542d: 4 records, then 3): taken as no dongle,
+// every group looked bound to another one and the lit ones were lost 20 s after they lit. Returns 1 when it was left out
+static int dongle_of(BYTE *m, const BYTE *tx, const BYTE *last) {
+    static const BYTE none[6];
+    if (memcmp(m, none, 6)) return 0;
+    memcpy(m, tx && memcmp(tx, none, 6) ? tx : last, 6);
+    return 1;
+}
+
 // [lianli] removed: the groups removed by hand (their addresses), never added by themselves again
 static int removed_by_hand(const char *host) {
     char q[32], all[1100];
@@ -435,6 +445,9 @@ static int poll(WINUSB_INTERFACE_HANDLE w, int *pages) {
     if (n >= 0) zero_was = z;
     if (n < 0) return 0;
     *pages = rep > 10 ? (rep + 9) / 10 > 26 ? 26 : (rep + 9) / 10 : 1;
+    static int left_out;   // logged on each change, not each second
+    int lo = dongle_of(m, T.w ? T.master : NULL, S.master);   // S.master: written by this thread only
+    if (lo != left_out) { left_out = lo; logf_("lianli: the receiver %s its own record", lo ? "left out" : "named again"); }
     EnterCriticalSection(&cs);
     if (strcmp(S.st, "ok") || S.n != n) logf_("lianli: %d group(s) heard, %d record(s) reported", n, rep);
     S.st = "ok"; S.err = 0; S.reported = rep; S.n = n; memcpy(S.master, m, 6); memcpy(S.d, d, sizeof(ll_dev) * n);
@@ -545,8 +558,9 @@ static int ll_mac(const char *s, BYTE *m) {
     for (int i = 0; i < 6; i++) m[i] = (BYTE)v[i];
     return 1;
 }
-static const ll_dev *heard(const BYTE *mac) {   // under cs: the group as last read, bound to this dongle
-    for (int i = 0; i < S.n; i++) if (!memcmp(S.d[i].mac, mac, 6) && !memcmp(S.d[i].master, S.master, 6)) return &S.d[i];
+static const ll_dev *heard(const BYTE *mac) {   // under cs: the group as last read, bound to this dongle (any: none known yet)
+    int any = !memcmp(S.master, (BYTE[6]){ 0 }, 6);
+    for (int i = 0; i < S.n; i++) if (!memcmp(S.d[i].mac, mac, 6) && (any || !memcmp(S.d[i].master, S.master, 6))) return &S.d[i];
     return NULL;
 }
 static int lo_open(ext_dev *d) {
@@ -675,6 +689,13 @@ int main(void) {
     memcpy(p + 28, (BYTE[]){ 0x66, 0x72, 0x06, 0x80, 0x07, 0x1c, 0, 0 }, 8); memcpy(p + 36, (BYTE[]){ 201, 201, 201, 0 }, 4);
     p += REC;          // a bad marker: skipped
     memcpy(p, ga, 6); p[41] = 0;
+    {   // the dongle when the reply leaves its own record out: the transmitter's, else the last known, else none
+        BYTE m0[6] = { 0 }, tx[6] = { 1, 2, 3, 4, 5, 6 }, last[6] = { 9, 9, 9, 9, 9, 9 }, z[6] = { 0 };
+        assert(dongle_of(m0, tx, last) == 1 && !memcmp(m0, tx, 6));
+        memset(m0, 0, 6); assert(dongle_of(m0, NULL, last) == 1 && !memcmp(m0, last, 6));
+        memset(m0, 0, 6); assert(dongle_of(m0, z, last) == 1 && !memcmp(m0, last, 6));
+        memcpy(m0, dongle, 6); assert(dongle_of(m0, tx, last) == 0 && !memcmp(m0, dongle, 6));
+    }
     // groups heard are added by themselves, once; another dongle's, a model not known, one removed by hand, one
     // already there and all of them with [lianli] auto = 0: not
     {
