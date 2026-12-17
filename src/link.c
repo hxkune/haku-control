@@ -8,7 +8,9 @@
 // Control ([link] ctl = 1): haku keeps the hub in software mode: readings every second, speeds every 2 s (they are what
 // the hub runs on), colours as frames. Pumps never under 50 %, everything at 100 % while a pump's coolant is over
 // 57 C. Hardware mode back on exit, crash, sleep, ctl off, another program, three rounds without an answer, and a
-// device on the chain that is not in TYPES (then readings only). Nothing kept on the hub is written (no 1e, 1d,
+// device on the chain that is not in TYPES (then readings only). Two software-mode tries in a row that come to nothing
+// (control or a reading visit) and the hub is left in its own control, no more switching, until the switches change:
+// each switch resets its fans, pump and lights (report 3ff99158ca: every 12 s on a hub that never answered there). Nothing kept on the hub is written (no 1e, 1d,
 // 15 01, 37). Transfers take Corsair's guard mutex, as iCUE's plugins, FanControl and OpenRGB do.
 // Never while iCUE, OpenLinkHub, SignalRGB (or FanControl, for control) runs, or OpenRGB lights the hub: they own it.
 // OpenRGB's own iCUE LINK detector is switched off while haku drives the hub ([link] orgb_det: 1 haku did it, so it
@@ -42,8 +44,8 @@
 #define CAN_HOLD 1
 #endif
 
-enum { L_OFF, L_NOHUB, L_APP, L_ORGB, L_OK, L_ERR, L_DEV };
-static const char *const st_name[] = { "off", "nohub", "app", "orgb", "ok", "err", "dev" };
+enum { L_OFF, L_NOHUB, L_APP, L_ORGB, L_OK, L_ERR, L_DEV, L_STUCK };
+static const char *const st_name[] = { "off", "nohub", "app", "orgb", "ok", "err", "dev", "stuck" };
 enum { K_UNK, K_FAN, K_PUMP, K_BLOCK, K_PSU, K_LCD };
 static const char *const kind_name[] = { "?", "fan", "pump", "block", "psu", "lcd" };
 typedef struct { int ch, type, model; } ldev;
@@ -62,6 +64,8 @@ static HANDLE th, stop_ev, cut_ev, col_ev, ev, mx, h = INVALID_HANDLE_VALUE;
 static volatile LONG paused;
 static volatile int held, need_hw;   // set to 1 only on the hub thread, to 0 under iocs
 static int started, hello, hw_tried, col_open, black_due, fails, sfails, out_len, in_len;
+// software-mode tries in a row that came to nothing; stuck: left alone at two, until ctl (stuck_c) changes or all is off
+static int sw_fails, stuck, stuck_c, ep_said;
 static DWORD list_at, speed_at, frame_at;
 static BYTE rgb[EXT_MAX_LEDS * 3];   // under cs: the last frame from drv_icuelink
 static int dirty, lit;               // under cs
@@ -387,6 +391,10 @@ static void hub_unlock(void) { if (mx) ReleaseMutex(mx); LeaveCriticalSection(&i
 static int ep(int h1, int e, int type, int more) {
     CMD(h1, 0x05, 0x01, 0x01, (BYTE)e);
     int ok = CMD(h1, 0x0d, 0x01, (BYTE)e) && CMD(h1, 0x08, 0x01, (BYTE)e) && H[3] == 0 && H[4] == type && H[5] == 0;
+    if (!ok && ep_said < 6) {   // what the hub answered instead, for a report (a few times a run)
+        ep_said++;
+        logf_("link: endpoint %02X: no reply of type %02X: %02X %02X %02X %02X %02X %02X %02X %02X", e, type, H[0], H[1], H[2], H[3], H[4], H[5], H[6], H[7]);
+    }
     if (ok) {
         memcpy(R, H, 512); memset(R + 512, 0, sizeof(R) - 512);
         if (more && CMD(h1, 0x08, 0x01, (BYTE)e)) memcpy(R + 512, H + 4, 508);
@@ -420,7 +428,7 @@ static int put(int e, int type, const BYTE *data, int n) {
 
 static void set_st(int s) {
     EnterCriticalSection(&cs);
-    if (L.st != s && (s == L_ERR || s == L_APP || s == L_ORGB)) logf_("link: %s %s", st_name[s], s == L_APP ? L.app : "");
+    if (L.st != s && (s == L_ERR || s == L_APP || s == L_ORGB || s == L_STUCK)) logf_("link: %s %s", st_name[s], s == L_APP ? L.app : "");
     L.st = s;
     LeaveCriticalSection(&cs);
 }
@@ -585,6 +593,14 @@ static void orgb_detector(int ctl) {
     } else if (r == 2 && !was) cfg_set_and_save("link", "orgb_det", "2");
 }
 
+// a software-mode try that came to nothing (the hub already given back): the second in a row leaves the hub alone
+static void gave_up(void) {
+    if (++sw_fails < 2) return;
+    stuck = 1; stuck_c = cfg_geti("link", "ctl", 0);
+    logf_("link: the hub did not answer in software mode twice: left in its own control until the switch changes");
+    set_st(L_STUCK);
+}
+
 // readings only, under the hub lock: hardware mode first; once it has answered there, no switching at all (the device
 // list from the first visit)
 static int visit(void) {
@@ -595,7 +611,7 @@ static int visit(void) {
 #else
     int ok = sw_mode() && read_all(1);
     if (!hw_mode() && !hw_mode()) { need_hw = 1; logf_("link: the hub did not take hardware mode back, trying again"); }
-    if (ok) set_st(L_OK); else { let_go(); set_st(L_ERR); }
+    if (ok) { sw_fails = 0; set_st(L_OK); } else { let_go(); set_st(L_ERR); gave_up(); }
 #endif
     return VISIT_MS;
 }
@@ -616,11 +632,14 @@ static int hold_step(void) {
             EnterCriticalSection(&cs); L.hot = hot; LeaveCriticalSection(&cs);
         }
         // speeds kept apart from the readings: one refused every round would never reach three failed rounds
-        if ((int)(t - speed_at) >= 0 || hot != was) { speed_at = t + SPEED_MS; sfails = speeds() ? 0 : sfails + 1; }
-        if (sfails >= 2) { release("the hub did not take the speeds"); let_go(); sfails = 0; hub_unlock(); set_st(L_ERR); return VISIT_MS; }
+        if ((int)(t - speed_at) >= 0 || hot != was) {
+            speed_at = t + SPEED_MS;
+            if (speeds()) sfails = sw_fails = 0; else sfails++;
+        }
+        if (sfails >= 2) { release("the hub did not take the speeds"); let_go(); sfails = 0; hub_unlock(); set_st(L_ERR); gave_up(); return VISIT_MS; }
     }
     fails = ok ? 0 : fails + 1;
-    if (fails >= 3) { release("no answer"); let_go(); fails = 0; hub_unlock(); set_st(L_ERR); return VISIT_MS; }
+    if (fails >= 3) { release("no answer"); let_go(); fails = 0; hub_unlock(); set_st(L_ERR); gave_up(); return VISIT_MS; }
     hub_unlock();
     if (ok) set_st(L_OK);
     return 1000;
@@ -646,7 +665,9 @@ static int step(void) {
     int c = cfg_geti("link", "ctl", 0), on = c || cfg_geti("link", "on", 0);
     orgb_detector(c);
     EnterCriticalSection(&cs); L.found = h != INVALID_HANDLE_VALUE; L.ctl = c; LeaveCriticalSection(&cs);
-    if (!on) { if (!drop(1, "off")) return 1000; set_st(L_OFF); return VISIT_MS; }
+    if (!on) { if (!drop(1, "off")) return 1000; stuck = sw_fails = 0; set_st(L_OFF); return VISIT_MS; }
+    if (stuck && c != stuck_c) { stuck = sw_fails = 0; logf_("link: the switch changed, the hub is tried again"); }
+    if (stuck) { set_st(L_STUCK); return VISIT_MS; }   // not a word to it: nothing switches its mode
     char app[40] = "";
     int who = owner(app, sizeof(app), c);
     if (who != L_OK) {
@@ -1012,6 +1033,26 @@ int main(void) {
     // let go as off: black after close
     drv_icuelink.leave(&dv, LEAVE_OFF); drv_icuelink.close(&dv); T_now += 100; colour();
     assert(S.fr[6] == 0 && S.fr[6 + 815] == 0 && col_wait(now()) == -1);
+
+    // a hub that answers its firmware but nothing in software mode (report 3ff99158ca): two tries, then left alone,
+    // not a word sent, until the switch changes
+    drv_icuelink.close(&dv);
+    EnterCriticalSection(&iocs); let_go(); LeaveCriticalSection(&iocs);
+    C_on = 0; C_ctl = 1; S.noread = 1;
+    tick(1000); tick(1000); tick(1000);
+    assert(!held && !S.sw && L.st == L_ERR && !stuck);
+    tick(10000); tick(1000); tick(1000);
+    assert(!held && !S.sw && stuck && L.st == L_STUCK);
+    clear_log(); tick(10000); tick(10000); tick(10000);
+    assert(S.nlog == 0 && !S.sw && L.st == L_STUCK);
+    C_ctl = 0; tick(1000); assert(!stuck && L.st == L_OFF);
+    S.noread = 0; C_ctl = 1; tick(10000); assert(held && S.sw && L.st == L_OK);
+    // the same for readings alone: a visit each 10 s switched the hub's mode too
+    C_ctl = 0; C_on = 1; S.noread = 1;
+    EnterCriticalSection(&iocs); let_go(); LeaveCriticalSection(&iocs);
+    tick(10000); assert(!stuck && !S.sw); tick(10000); assert(stuck && !S.sw && L.st == L_STUCK);
+    clear_log(); tick(10000); assert(S.nlog == 0);
+    C_on = 0; tick(1000); assert(!stuck); S.noread = 0;
 
     // nothing written that the hub keeps (xfer asserts it on every command)
     puts("link: ok");

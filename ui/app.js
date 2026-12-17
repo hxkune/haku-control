@@ -5213,7 +5213,7 @@ $('#link-on').addEventListener('change', e => { setCfg('link', 'on', e.target.ch
 // ---- the iCUE LINK hub under haku ([link] ctl, link.c): its fans and pump on this page, its LEDs a light device. link.c
 // takes it up to 10 s after the switch and gives it back (hardware mode) when switched off, on close and on sleep
 function updateLk() {
-  const K = S.link || {}, ctl = cv('link', 'ctl', '0') === '1', why = ['app', 'orgb', 'err', 'dev', 'nohub'].includes(K.st);
+  const K = S.link || {}, ctl = cv('link', 'ctl', '0') === '1', why = ['app', 'orgb', 'err', 'dev', 'nohub', 'stuck'].includes(K.st);
   $('#lk-ctl').checked = ctl;
   $('#lk-status').textContent = !ctl ? t('lk.st.off') : why ? t('link.st.' + K.st, K.app || '') : K.refuse ? t('lk.st.refuse', K.refuse)
     : !K.held ? t('lk.st.wait') : [t('lk.st.held'), K.hot && t('lk.st.hot'), !K.leds && t('lk.st.noleds')].filter(Boolean).join(' · ');

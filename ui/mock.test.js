@@ -779,6 +779,9 @@
     ok(cv('link', 'ctl', '') === '1' && $('#link-on').disabled && st() === t('lk.st.wait'), 'taking: ' + st());
     await wait(400); FAN.sig = ''; updateFans();
     ok(st().startsWith(t('lk.st.held')) && st().includes(t('lk.st.noleds')), 'held, no lights with the LCD cap: ' + st());
+    const was = STATE.link.st; STATE.link.st = 'stuck'; await fanEmit(); FAN.sig = ''; updateFans();   // link.c gave_up
+    ok(st() === t('link.st.stuck') && t('link.st.stuck') !== 'link.st.stuck', 'left alone after two tries: ' + st());
+    STATE.link.st = was; await fanEmit(); FAN.sig = ''; updateFans();
     ok(fanName(11) === t('fans.lch') + ' 1' && fanName(30) === t('fans.lpump') + ' 20' && fanMin(30) === 50 && fanMin(11) === 20, 'names or floors: ' + fanName(11) + ' / ' + fanName(30));
     ok(row(11) && row(30) && row(11).textContent.includes(t('fans.lk.def')), 'the LINK tiles: ' + (row(11) || {}).textContent);
     await fanSheetOf(30);
