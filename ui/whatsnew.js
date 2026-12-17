@@ -3,6 +3,16 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.101',
+    en: ['Lian Li wireless fans are found by themselves: close L-Connect, and each fan group this PC’s dongle hears shows up under Devices and takes the lighting like any other device. A group you remove stays removed. Still experimental: please compare it with L-Connect.',
+      'Programs in the way: Close on L-Connect now also stops its watcher, which could start it again.',
+      'iCUE LINK hub: when the hub does not answer haku in software mode, haku now stops after two tries and leaves the hub to its own control, instead of switching it every few seconds (which reset its fans, pump and lights). Cooling says so; turn the switch off and on to try again.'],
+    ru: ['Беспроводные вентиляторы Lian Li находятся сами: закройте L-Connect, и каждая группа, которую слышит приёмник этого ПК, появится в «Устройствах» и будет светиться, как любое другое устройство. Удалённая группа больше не добавляется. Пока экспериментально: сверьте с L-Connect.',
+      '«Программы, которые мешают»: «Закрыть» у L-Connect теперь останавливает и его сторожевой процесс, который мог запустить его снова.',
+      'Хаб iCUE LINK: если хаб не отвечает haku в программном режиме, haku после двух попыток оставляет его под собственным управлением, а не переключает каждые несколько секунд (это сбрасывало вентиляторы, помпу и подсветку). «Охлаждение» об этом сообщает; выключите и включите переключатель, чтобы попробовать снова.'],
+    fr: ['Les ventilateurs sans fil Lian Li sont trouvés tout seuls : fermez L-Connect, et chaque groupe entendu par le dongle de ce PC apparaît dans Appareils et prend l’éclairage comme tout autre appareil. Un groupe retiré ne revient pas. Encore expérimental : comparez avec L-Connect.',
+      'Programmes gênants : Fermer sur L-Connect arrête aussi son processus de surveillance, qui pouvait le relancer.',
+      'Hub iCUE LINK : quand le hub ne répond pas à haku en mode logiciel, haku s’arrête après deux essais et laisse le hub à son propre contrôle, au lieu de le basculer toutes les quelques secondes (ce qui réinitialisait ventilateurs, pompe et éclairage). Refroidissement l’indique ; désactivez puis réactivez l’interrupteur pour réessayer.'] },
   { v: '0.4.100',
     en: ['The window no longer keeps the processor busy behind other windows: the breathing dot in the side menu redrew it all the time, now it holds still there like the other animations.',
       'With “Haku” listening, music or a game no longer keeps speech recognition busy: sound that goes on without a pause is checked once, not every 8 seconds. The hotkey and the held logo hear everything as before.',
