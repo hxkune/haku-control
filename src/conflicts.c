@@ -35,7 +35,7 @@ static const cf_app APPS[] = {
     { "asrock", "ASRock Polychrome", "board", 0, NULL, { L"PolychromeRGB.exe", L"ASRPolychromeRGB.exe", L"Polychrome Sync.exe" }, { L"polychrome" } },
     { "nzxt", "NZXT CAM", "cooler", 1, L"nzxt", { L"NZXT CAM.exe", L"CAM.exe", L"NZXT.CAM.Service.exe" }, { L"nzxt cam" } },
     { "tryx", "TRYX KANALI", "cooler", 1, NULL, { L"KANALI.exe", L"Kanali.Service.exe" }, { L"kanali" } },
-    { "lianli", "Lian Li L-Connect", "fans", 1, NULL, { L"L-Connect 3.exe", L"L-Connect-Service.exe", L"L-Connect.exe", L"LConnect3.exe" }, { L"l-connect" } },
+    { "lianli", "Lian Li L-Connect", "fans", 1, NULL, { L"L-Connect-Service-Watcher.exe", L"L-Connect 3.exe", L"L-Connect-Service.exe", L"L-Connect.exe", L"LConnect3.exe" }, { L"l-connect" } },
     { "openlinkhub", "OpenLinkHub", "corsair", 1, NULL, { L"OpenLinkHub.exe" }, { L"openlinkhub" } },
 };
 #define CF_N (int)(sizeof(APPS) / sizeof(APPS[0]))
@@ -231,6 +231,7 @@ int main(void) {
     assert(cf_match(L"L-Connect 3.exe") == 8 && cf_match(L"haku-control.exe") < 0 && cf_match(L"RazerAppEngine.exe") < 0 && cf_match(L"Laura.exe") < 0);
     // the old prefixes caught these: a name that only starts like one is a stranger now
     assert(cf_match(L"iCUEUpdateService.exe") < 0 && cf_match(L"icuesomething.exe") < 0 && cf_match(L"AuraSync.exe") < 0 && cf_match(L"GigabyteUpdate.exe") < 0);
+    assert(cf_match(L"L-Connect-Service-Watcher.exe") >= 0 && !strcmp(APPS[cf_match(L"L-Connect-Service-Watcher.exe")].id, "lianli"));   // report 9ffdb971ec
     assert(cf_match(L"nzxtcam-helper.exe") < 0 && cf_match(L"tryx-installer.exe") < 0 && cf_match(L"lianli_tool.exe") < 0 && cf_match(L"OpenRGB.exe") < 0);
     assert(cf_match(L"lghub.exe") < 0 && cf_match(L"SteelSeriesGG.exe") < 0 && cf_match(L"RazerCentralService.exe") < 0);
     // a known maker's name signed by someone else is not to be ended; with the maker not known the name is enough
