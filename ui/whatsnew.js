@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.102',
+    en: ['Lian Li wireless: groups lit by haku no longer go dark about 20 seconds later when the dongle leaves itself out of its replies (seen with TL fans).'],
+    ru: ['Lian Li Wireless: группы, которые подсвечивает haku, больше не гаснут примерно через 20 секунд, когда приёмник перестаёт называть себя в ответах (замечено с вентиляторами TL).'],
+    fr: ['Lian Li sans fil : les groupes éclairés par haku ne s’éteignent plus une vingtaine de secondes après, quand le dongle ne se nomme plus dans ses réponses (vu avec des ventilateurs TL).'] },
   { v: '0.4.101',
     en: ['Lian Li wireless fans are found by themselves: close L-Connect, and each fan group this PC’s dongle hears shows up under Devices and takes the lighting like any other device. A group you remove stays removed. Still experimental: please compare it with L-Connect.',
       'Programs in the way: Close on L-Connect now also stops its watcher, which could start it again.',
