@@ -394,6 +394,10 @@ static void bstate_load(void) {
     }
 }
 
+// is the control's own setting back? The mode is, and in manual mode the duty too: in any other the chip sets the duty
+// itself, so it reads back as another one at once. Asked for both, haku wrote them again every 2 s (NCT6701D, 0.4.101)
+static int board_back(int b, int m, int c) { return m == borig[b][0] && (m != 0 || c == borig[b][1]); }
+
 // want: -2 leave, -1 its own setting back (if taken), else centi-percent in manual mode.
 // 1 read back as sent (or already so), 0 sent but not read back so, -1 not sent, 2 not touched; ber[b]: why not.
 static int board_write(int b, int want) {
@@ -403,7 +407,7 @@ static int board_write(int b, int want) {
     if (!sio_get(b, &m, &c)) { ber[b] = ER_READ; return -1; }
     if (bchk[b]) {   // first look after starting or waking: is what was kept still what to give back?
         bchk[b] = 0;
-        if (m == borig[b][0] && c == borig[b][1]) { btaken[b] = 0; bstate_put(b, -1, 0); }
+        if (board_back(b, m, c)) { btaken[b] = 0; bstate_put(b, -1, 0); }
         else if (m != 0) {   // not manual: the BIOS or another program set it meanwhile, that is its setting now
             btaken[b] = 0; bstate_put(b, -1, 0);
             flog("channel %d was changed outside haku; its old saved setting is dropped", FANS + b + 1);
@@ -412,8 +416,8 @@ static int board_write(int b, int want) {
     }
     if (pwr_n != n0) return -1;   // slept or woke during the read: nothing written, as on the QUADRO
     if (want == -1) {
-        if ((m != borig[b][0] || c != borig[b][1]) && (!sio_put(b, borig[b][0], borig[b][1]) || !sio_get(b, &m, &c))) { ber[b] = ER_WRITE; return -1; }
-        if (m != borig[b][0] || c != borig[b][1]) { ber[b] = ER_KEPT; flog("the board did not take back the setting of channel %d", FANS + b + 1); return 0; }
+        if (!board_back(b, m, c) && (!sio_put(b, borig[b][0], borig[b][1]) || !sio_get(b, &m, &c))) { ber[b] = ER_WRITE; return -1; }
+        if (!board_back(b, m, c)) { ber[b] = ER_KEPT; flog("the board did not take back the setting of channel %d", FANS + b + 1); return 0; }
         btaken[b] = 0; bstate_put(b, -1, 0);
         return 1;
     }
@@ -803,12 +807,13 @@ static void plug(int ser) { st.on = st.link = 1; st.seen = GetTickCount(); st.se
 static void unlink_(void) { st.link = 0; hc = INVALID_HANDLE_VALUE; bound = 0; }
 // the simulated board: its controls' mode and duty
 static int smode[BF], scmd[BF], sget_fail, sput_fail, sdrop = -1;   // sdrop: the control the chip does not keep
+static int sauto, sputs;   // sauto: outside manual mode the chip moves the duty itself; sputs: writes
 int sio_open(char *chip, int cap) { (void)chip; (void)cap; return 0; }
 void sio_close(void) {}
 static float scpu = NAN; float cpu_temp(void) { return scpu; } int cpu_can(void) { return 0; } float cpu_last(void) { return NAN; }
 int sio_read(int *rpm, int *pct) { for (int b = 0; b < bn; b++) { rpm[b] = 900; pct[b] = scmd[b] * 100 / 255; } return 1; }
-int sio_get(int i, int *m, int *c) { if (sget_fail) return 0; *m = smode[i]; *c = scmd[i]; return 1; }
-int sio_put(int i, int m, int c) { if (sput_fail) return 0; if (i != sdrop) { smode[i] = m; scmd[i] = c; } return 1; }
+int sio_get(int i, int *m, int *c) { if (sget_fail) return 0; if (sauto && smode[i]) scmd[i] = (scmd[i] + 7) & 0xFF; *m = smode[i]; *c = scmd[i]; return 1; }
+int sio_put(int i, int m, int c) { sputs++; if (sput_fail) return 0; if (i != sdrop) { smode[i] = m; scmd[i] = c; } return 1; }
 static int bsaved(int b) { wchar_t p[MAX_PATH], v[8], k[8]; state_path(p); swprintf(k, 8, L"fan%d", FANS + b + 1); GetPrivateProfileStringW(bsec, k, L"", v, 8, p); return v[0] != 0; }
 static int bis(int b, int m, int c) { return smode[b] == m && scmd[b] == c; }
 static int lg_n(const char *s) { for (int i = 0; i < lgn; i++) if (strstr(lg[i].m, s)) return lg[i].n; return 0; }   // how often a line was logged
@@ -941,6 +946,23 @@ int main(void) {
     // giving back fails: reported, kept on disk; then it goes back
     sput_fail = 1; assert(board_restore() == 1 && brfail == 1 && btaken[0] && bsaved(0)); sput_fail = 0;
     assert(!board_restore() && !brfail && bis(0, 5, 0x80) && !bsaved(0));
+    // the chip sets the duty itself once its own mode is back: given back at the first write, nothing written after
+    sauto = 1; set("fan5", "fix"); board_round(); assert(btaken[0] && bis(0, 0, 102));
+    int kept = lg_n("did not take back the setting of channel 5"), puts_ = sputs;
+    set("fan5", ""); board_round(); assert(smode[0] == 5 && !btaken[0] && !bsaved(0) && !ch[4].er && sputs == puts_ + 1);
+    board_round(); board_round(); assert(sputs == puts_ + 1 && lg_n("did not take back the setting of channel 5") == kept);
+    // the same on exit; after a crash, the mode already back: let go with nothing written
+    set("fan5", "fix"); board_round(); assert(!board_restore() && smode[0] == 5 && !brfail && !bsaved(0));
+    board_round(); assert(btaken[0]); smode[0] = 5; bstate_load(); puts_ = sputs;
+    set("fan5", ""); board_round(); assert(!btaken[0] && !bsaved(0) && sputs == puts_);
+    // a mode that does not go back is still an error, tried again
+    set("fan5", "fix"); board_round(); sdrop = 0; set("fan5", ""); board_round();
+    assert(btaken[0] && bsaved(0) && ch[4].er == ER_KEPT && smode[0] == 0); sdrop = -1;
+    board_round(); assert(!btaken[0] && smode[0] == 5);
+    // its own setting was manual: the duty has to be back too
+    sauto = 0; smode[0] = 0; scmd[0] = 0x80; set("fan5", "fix"); board_round(); assert(bis(0, 0, 102));
+    set("fan5", ""); board_round(); assert(bis(0, 0, 0x80) && !btaken[0]);
+    smode[0] = 5; scmd[0] = 0x80;
     // the watchdog: a stalled QUADRO thread gives its channels back once; the board's, alive, keeps its own
     set("fan5", "fix"); board_round(); assert(btaken[0]);
     set("fan1", "fix"); control(); assert(dev_is(0, 30) && taken[0]);
