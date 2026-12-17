@@ -661,6 +661,28 @@ int main(int argc, char **argv) {
         }
     }
 
+    // ---- the loop of a device that does not fade (Lian Li fans): each effect's end leads into its start as smoothly as
+    // it moves anyway; a still picture and what follows sound, temperature or the screen have none
+    {
+        reset_cfg(); sensors_ok(); strip(78);
+        for (int i = 0; i < sc.count; i++) { sc.leds[i].dev = DEV_EXT; sc.leds[i].zone = ZONE_EXT0; }
+        static rgbf lf[LOOP_MAX * 78]; double slow = 0; int bad = 0, none = 0; char list[200] = "";
+        LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
+        for (int fx = 0; fx < FX_N; fx++) {
+            fresh(); effects_render(fx, &sc, &sn, 1 / 30.0, out);
+            float secs = 0; LARGE_INTEGER a, b; QueryPerformanceCounter(&a);
+            int nf = effects_loop(fx, &sc, DEV_EXT, ZONE_EXT0, LOOP_MAX, 78, lf, &secs);
+            QueryPerformanceCounter(&b); slow = fmax(slow, (double)(b.QuadPart - a.QuadPart) * 1e3 / fq.QuadPart);
+            int live = fx == FX_TEMP || fx == FX_AUDIO || fx == FX_SCREEN || fx == FX_STATIC || fx == FX_OFF;
+            if (live) { none += nf != 0; continue; }
+            float big = 0; for (int f = 1; f < nf; f++) big = fmaxf(big, maxdiff(lf + (f - 1) * 78, lf + f * 78, 78));
+            if (nf < 2 || nf > LOOP_MAX || secs / nf > 0.26f || maxdiff(lf + (nf - 1) * 78, lf, 78) > big * 1.2f + 0.02f) { bad++; strcat_s(list, sizeof(list), g_effects[fx].id); strcat_s(list, sizeof(list), " "); }
+        }
+        snprintf(what, sizeof(what), "loops for fans: no jump at the seam (%d bad: %s)", bad, list); CHECK(!bad, what);
+        CHECK(!none, "loops for fans: none for a still picture, sound, temperature or the screen");
+        snprintf(what, sizeof(what), "loops for fans: baked in %.1f ms at most (under 33)", slow); CHECK(slow < 33, what);
+    }
+
     // ---- the time a frame takes (this PC, /O2): every effect, three sizes
     {
         reset_cfg(); sensors_ok();

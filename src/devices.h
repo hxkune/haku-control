@@ -54,6 +54,9 @@ typedef struct {
     void (*close)(ext_dev *d);
     // Look for devices on the LAN for about `ms` milliseconds; calls found() for each.
     void (*discover)(int ms, void (*found)(const disc_t *));
+    // Optional: a loop the device plays by itself, nf frames of n LEDs (R G B, malloc'd, the driver's from here on) over
+    // secs; NULL: none, the frames of send() count again.
+    void (*loop)(ext_dev *d, BYTE *rgb, int n, int nf, float secs);
 } ext_driver;
 
 struct ext_dev {

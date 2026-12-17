@@ -109,32 +109,92 @@ static int tuz_pack(const BYTE *in, int n, BYTE *out, int cap) {
     return w.n;
 }
 
+// the same for the many frames of a loop: the matches come from a chain of the places with the same 3 bytes, the nearest
+// 64 within 4 KB, so a few dozen KB take milliseconds
+static int tuz_pack_long(const BYTE *in, int n, BYTE *out, int cap) {
+    static int head[4096];   // one thread packs
+    int *prev = malloc((n + 1) * sizeof(int));
+    if (!prev || cap < 4) { free(prev); return 0; }
+    memset(head, -1, sizeof(head));
+    tz_w w = { out, 4, cap, 0, 0, 0, 1, 1 };
+    int from = 0, put = 0;
+#define H3(p) (((p)[0] * 506832829u ^ (p)[1] * 2654435761u ^ (p)[2] * 2246822519u) >> 20 & 4095)
+    for (int i = 0; i < n;) {
+        for (; put < i; put++) if (put + 2 < n) { unsigned q = H3(in + put); prev[put] = head[q]; head[q] = put; }
+        int best = 0; unsigned bd = 0;
+        if (i + 2 < n) for (int c = head[H3(in + i)], k = 0; c >= 0 && i - c <= 4096 && k < 64; c = prev[c], k++) {
+            int l = 0; while (i + l < n && in[c + l] == in[i + l]) l++;
+            if (l > best) { best = l; bd = (unsigned)(i - c); }
+        }
+        if (best >= 3) { tz_lits(&w, in + from, i - from); tz_match(&w, best, bd); i += best; from = i; }
+        else i++;
+        if (w.n > cap) break;
+    }
+#undef H3
+    free(prev);
+    tz_lits(&w, in + from, n - from);
+    tz_ctrl(&w, 3);
+    if (w.n > cap) return 0;
+    for (int i = 0; i < 4; i++) out[i] = (BYTE)(w.maxd >> i * 8);
+    return w.n;
+}
+
+// the effect's id, and packet f of an upload's count. t, its timing: how long a frame shows in ticks of 1/1600 s (2 bytes,
+// then hundredths), the frames (2), the LEDs, then a second layer not used here
+static void ll_id(const BYTE *z, int zn, const BYTE *t, BYTE *fx) {
+    unsigned h = 0x811c9dc5;
+    for (int i = 0; i < zn + 11; i++) h = (h ^ (i < zn ? z[i] : t[i - zn])) * 0x01000193;
+    fx[0] = (BYTE)(h >> 24 | 0x80); fx[1] = (BYTE)(h >> 16); fx[2] = (BYTE)(h >> 8); fx[3] = (BYTE)h;
+}
+static void ll_pkt(BYTE *p, const ll_dev *v, const BYTE *master, const BYTE *z, int zn, const BYTE *t, const BYTE *fx, int f, int count) {
+    memset(p, 0, 240); p[0] = 0x12; p[1] = 0x20; memcpy(p + 2, v->mac, 6); memcpy(p + 8, master, 6); memcpy(p + 14, fx, 4);
+    p[18] = (BYTE)f; p[19] = (BYTE)count;
+    if (!f) { p[20] = (BYTE)(zn >> 24); p[21] = (BYTE)(zn >> 16); p[22] = (BYTE)(zn >> 8); p[23] = (BYTE)zn; memcpy(p + 25, t + 3, 3); memcpy(p + 32, t, 3); }
+    else memcpy(p + 20, z + (f - 1) * 220, zn - (f - 1) * 220 < 220 ? zn - (f - 1) * 220 : 220);
+}
+// SL-INF chained from the right: the fans in reverse order
+static int ll_swap(const ll_dev *v, int i, int per) {
+    int k = ll_model(v->model);
+    return k >= 0 && !strcmp(LL_MODELS[k].name, "SL-INF") && v->right ? (v->n - 1 - i / per) * per + i % per : i;
+}
+
+// a loop the fans play by themselves: nf frames of n LEDs over secs, each shown as long as the next, with fewer frames
+// until the stream fits what the fans hold (LL_ZMAX, as L-Connect keeps to). Returns its size, 0 when it does not fit
+// at LL_SLOWEST seconds a frame
+#define LL_ZMAX 12288
+#define LL_SLOWEST 0.3f
+static int ll_fit(BYTE *z, BYTE *t, const ll_dev *v, const BYTE *rgb, int n, int nf, float secs, int leds, int *shown) {
+    int per = leds / (v->n ? v->n : 1);
+    BYTE *raw = malloc((size_t)nf * leds * 3);
+    if (!raw || leds > LL_LEDS || n < 1 || n > leds) { free(raw); return 0; }
+    for (int div = 1, zn;; div++) {
+        int c = nf / div; double tk = secs * 160000.0 / (c ? c : 1);   // hundredths of a tick
+        if (c < 2 || (div > 1 && secs / c > LL_SLOWEST) || tk < 100 || tk > 6553500) { free(raw); return 0; }
+        memset(raw, 0, (size_t)c * leds * 3);
+        for (int f = 0; f < c; f++) for (int i = 0; i < n; i++) memcpy(raw + (f * leds + ll_swap(v, i, per)) * 3, rgb + (f * nf / c * n + i) * 3, 3);
+        if (!(zn = tuz_pack_long(raw, c * leds * 3, z, LL_ZMAX))) continue;
+        int h = (int)(tk + 0.5);
+        memset(t, 0, 11); t[0] = (BYTE)(h / 100 >> 8); t[1] = (BYTE)(h / 100); t[2] = (BYTE)(h % 100); t[3] = (BYTE)(c >> 8); t[4] = (BYTE)c; t[5] = (BYTE)leds;
+        *shown = c; free(raw);
+        return zn;
+    }
+}
+
 // a group's colours as an upload: one frame (3 bytes a LED: R G B, fan by fan) shown for 5 s, which the fans hold.
 // Frame 0 is the header, then the stream in 220-byte chunks; each carries the effect's id (FNV-1a over the stream and
 // the header's timing, high bit set). Returns the frame count (0: too big), the id in fx
 #define LL_UPFRAMES 8
 static int ll_rgb(BYTE pl[][240], const ll_dev *v, const BYTE *master, const BYTE *rgb, int leds, BYTE *fx) {
     BYTE raw[LL_LEDS * 3], z[LL_UPFRAMES * 220 - 220];
-    int per = leds / (v->n ? v->n : 1), inf = ll_model(v->model) >= 0 && !strcmp(LL_MODELS[ll_model(v->model)].name, "SL-INF");
+    int per = leds / (v->n ? v->n : 1);
     if (leds > LL_LEDS) return 0;
-    for (int i = 0; i < leds; i++) {   // SL-INF chained from the right: the fans in reverse order
-        int j = inf && v->right ? (v->n - 1 - i / per) * per + i % per : i;
-        memcpy(raw + j * 3, rgb + i * 3, 3);
-    }
+    for (int i = 0; i < leds; i++) memcpy(raw + ll_swap(v, i, per) * 3, rgb + i * 3, 3);
     int zn = tuz_pack(raw, leds * 3, z, sizeof(z)), frames = (zn + 219) / 220 + 1;
     if (!zn) return 0;
     // the timing: 5000 ms in 1/160 ms = 8000 ticks, fraction 0; 1 frame; no second layer
     const BYTE t[11] = { 0x1F, 0x40, 0, 0, 1, (BYTE)leds, 0, 0, 0, 0, 0 };
-    unsigned h = 0x811c9dc5;
-    for (int i = 0; i < zn + 11; i++) h = (h ^ (i < zn ? z[i] : t[i - zn])) * 0x01000193;
-    fx[0] = (BYTE)(h >> 24 | 0x80); fx[1] = (BYTE)(h >> 16); fx[2] = (BYTE)(h >> 8); fx[3] = (BYTE)h;
-    for (int f = 0; f < frames; f++) {
-        BYTE *p = pl[f];
-        memset(p, 0, 240); p[0] = 0x12; p[1] = 0x20; memcpy(p + 2, v->mac, 6); memcpy(p + 8, master, 6); memcpy(p + 14, fx, 4);
-        p[18] = (BYTE)f; p[19] = (BYTE)frames;
-        if (!f) { p[20] = (BYTE)(zn >> 24); p[21] = (BYTE)(zn >> 16); p[22] = (BYTE)(zn >> 8); p[23] = (BYTE)zn; memcpy(p + 25, t + 3, 3); memcpy(p + 32, t, 3); }
-        else memcpy(p + 20, z + (f - 1) * 220, zn - (f - 1) * 220 < 220 ? zn - (f - 1) * 220 : 220);
-    }
+    ll_id(z, zn, t, fx);
+    for (int f = 0; f < frames; f++) ll_pkt(pl[f], v, master, z, zn, t, fx, f, frames);
     return frames;
 }
 // the board's ARGB sync on or off: 12 27 <group> <dongle> <receiver type> <dongle channel> <index: 0-based among the
@@ -252,7 +312,10 @@ static int nsent;
 // the groups haku lights (drv_lianli): colours from the devices worker, sent from this thread. todo after close: 1 an
 // upload of black still to go, 2 the board's sync to turn back on; fx: the last upload's id, at its time. sfail: the
 // board's sync did not go 1 off (asked on), 2 back on (given up), after 10 asks: the window says so
-static struct { BYTE mac[6]; int on, todo, tries, synced, stries, sfail; BYTE rgb[LL_LEDS * 3], fx[4]; DWORD at; } L[LL_GROUPS];
+static struct { BYTE mac[6]; int on, todo, tries, synced, stries, sfail; BYTE rgb[LL_LEDS * 3], fx[4]; DWORD at;
+    BYTE *raw; int rn, rf; float rs;   // a loop not packed yet (lo_loop)
+    int loop, noloop; } L[LL_GROUPS];   // loop: it plays the loop, not rgb; noloop: the group did not take one
+static struct { BYTE mac[6], t[11], fx[4], z[LL_ZMAX]; int zn; } P[LL_GROUPS];   // each slot's loop packed, this thread's own
 static HANDLE rgb_ev;
 static int lit(const BYTE *mac) {   // under cs: the slot of a group haku lights, or -1
     for (int k = 0; k < LL_GROUPS; k++) if ((L[k].on || L[k].todo) && !memcmp(L[k].mac, mac, 6)) return k;
@@ -384,17 +447,37 @@ static void lights(const ll_dev *d, int n, int check) {
             LeaveCriticalSection(&cs);
             continue;
         }
-        int fr = ll_rgb(pl, &d[i], T.master, rgb, leds, fx);
+        EnterCriticalSection(&cs);
+        BYTE *raw = L[k].raw; int rn = L[k].rn, rf = L[k].rf; float rs = L[k].rs; L[k].raw = NULL;
+        int loop = L[k].loop && !L[k].noloop && !todo;
+        LeaveCriticalSection(&cs);
+        if (raw) {
+            int shown = 0; memcpy(P[k].mac, d[i].mac, 6);
+            P[k].zn = loop ? ll_fit(P[k].z, P[k].t, &d[i], raw, rn, rf, rs, leds, &shown) : 0;
+            if (P[k].zn) ll_id(P[k].z, P[k].zn, P[k].t, P[k].fx);
+            if (loop) logf_(P[k].zn ? "lianli: %02x:%02x:%02x:%02x:%02x:%02x loop of %.1f s, %d of %d frames, %d bytes" : "lianli: %02x:%02x:%02x:%02x:%02x:%02x a loop of %.1f s does not fit (%d of %d frames, %d bytes): frame by frame",
+                            d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5], rs, shown, rf, P[k].zn);
+            free(raw);
+        }
+        loop = loop && P[k].zn && !memcmp(P[k].mac, d[i].mac, 6) && P[k].t[5] == (BYTE)leds;
+        int fr = loop ? (P[k].zn + 219) / 220 + 1 : ll_rgb(pl, &d[i], T.master, rgb, leds, fx);
         if (!fr) continue;
+        if (loop) { memcpy(fx, P[k].fx, 4); ll_pkt(pl[0], &d[i], T.master, P[k].z, P[k].zn, P[k].t, fx, 0, fr); }
         int again = !memcmp(fx, was, 4);
         if (again && !(check && memcmp(d[i].fx, fx, 4) && now - at >= 2000)) continue;
         if (again && tries >= 5) continue;
-        if (again && ++tries == 5) logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x does not take the colours", d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5]);
+        if (again && ++tries == 5) {
+            logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x does not take the %s", d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5], loop ? "loop: frame by frame from now on" : "colours");
+            if (loop) { EnterCriticalSection(&cs); L[k].noloop = 1; LeaveCriticalSection(&cs); continue; }
+        }
         for (int r = 0; r < 4; r++) { if (!tx_send(d[i].ch, d[i].rx, pl[0])) return; Sleep(20); }   // the header 4 times, as L-Connect does
-        for (int f = 1; f < fr; f++) if (!tx_send(d[i].ch, d[i].rx, pl[f])) return;
+        for (int f = 1; f < fr; f++) {
+            if (loop) ll_pkt(pl[1], &d[i], T.master, P[k].z, P[k].zn, P[k].t, fx, f, fr);
+            if (!tx_send(d[i].ch, d[i].rx, pl[loop ? 1 : f])) return;
+        }
         Sleep(10);
         EnterCriticalSection(&cs);
-        memcpy(L[k].fx, fx, 4); L[k].at = now; L[k].tries = again ? tries : 0;
+        memcpy(L[k].fx, fx, 4); L[k].at = GetTickCount(); L[k].tries = again ? tries : 0;
         if (L[k].todo == 1 && !memcmp(L[k].rgb, rgb, sizeof(rgb))) L[k].todo = 0;
         LeaveCriticalSection(&cs);
     }
@@ -572,7 +655,7 @@ static int lo_open(ext_dev *d) {
         fans = v->n; model = ll_model(v->model);
         if ((k = lit(m)) < 0) for (k = 0; k < LL_GROUPS && (L[k].on || L[k].todo); k++) {}
         for (int j = 0; j < LL_GROUPS; j++) if (!memcmp(L[j].mac, m, 6)) L[j].sfail = 0;   // lit again: an old give-up is past
-        if (k < LL_GROUPS) { memset(&L[k], 0, sizeof(L[k])); memcpy(L[k].mac, m, 6); L[k].on = 1; } else k = -1;
+        if (k < LL_GROUPS) { free(L[k].raw); memset(&L[k], 0, sizeof(L[k])); memcpy(L[k].mac, m, 6); L[k].on = 1; } else k = -1;
     }
     LeaveCriticalSection(&cs);
     if (k < 0) { snprintf(d->info, sizeof(d->info), "Lian Li · %s", v ? "the fan model is not known" : "the group is not heard"); return 0; }
@@ -590,11 +673,21 @@ static int lo_send(ext_dev *d, const rgbf *c, int n) {
     LeaveCriticalSection(&cs);
     return ok;
 }
+static void lo_loop(ext_dev *d, BYTE *rgb, int n, int nf, float secs) {
+    int k = (int)(INT_PTR)d->priv - 1;
+    if (k < 0) { free(rgb); return; }
+    EnterCriticalSection(&cs);
+    free(L[k].raw);
+    L[k].raw = rgb; L[k].rn = n; L[k].rf = nf; L[k].rs = secs; L[k].loop = rgb != NULL;
+    LeaveCriticalSection(&cs);
+    SetEvent(rgb_ev);
+}
 // off: black goes out after close; restore: the board's ARGB sync back on if haku turned it off
 static void lo_leave(ext_dev *d, int how) {
     int k = (int)(INT_PTR)d->priv - 1;
     if (k < 0) return;
     EnterCriticalSection(&cs);
+    if (how != LEAVE_KEEP) L[k].loop = 0;
     if (how == LEAVE_OFF) { memset(L[k].rgb, 0, sizeof(L[k].rgb)); L[k].todo = 1; }
     else if (how == LEAVE_RESTORE && L[k].synced) L[k].todo = 2;
     LeaveCriticalSection(&cs);
@@ -622,7 +715,7 @@ static void lo_discover(int ms, void (*found)(const disc_t *)) {
     LeaveCriticalSection(&cs);
     for (int i = 0; i < n; i++) found(&x[i]);
 }
-const ext_driver drv_lianli = { "lianli", "Lian Li Wireless", 2, 1, lo_open, lo_send, lo_leave, lo_close, lo_discover };
+const ext_driver drv_lianli = { "lianli", "Lian Li Wireless", 2, 1, lo_open, lo_send, lo_leave, lo_close, lo_discover, lo_loop };
 
 #else   // cl /DLL_TEST src\lianli.c: the reply parser, on records laid out as in the projects the layout comes from
 #include <assert.h>
@@ -776,6 +869,37 @@ int main(void) {
     fr = ll_rgb(ups, &u, nine, col, 88, fx); zn = ups[0][20] << 24 | ups[0][21] << 16 | ups[0][22] << 8 | ups[0][23];
     for (int c = 1; c < fr; c++) memcpy(joined + (c - 1) * 220, ups[c] + 20, 220);
     assert(tuz_unpack(joined, zn, back, sizeof(back)) == 264 && back[0] == 44 && back[43 * 3] == 87 && back[44 * 3] == 0);
+    // a loop: every frame in order, whole, timed over the loop's length; 3 TL fans, a colour running round
+    {
+        ll_dev w = { { 1, 2, 3, 4, 5, 6 }, { 0 }, 8, 2, 0, 3 }; w.model = 27;
+        static BYTE fr3[LOOP_MAX * LL_LEDS * 3], lz[LL_ZMAX], lb[LOOP_MAX * LL_LEDS * 3], lj[LL_ZMAX + 220]; BYTE t[11], id[4], id2[4], pk[240]; int shown = 0;
+        for (int f = 0; f < 120; f++) for (int i = 0; i < 78; i++) memcpy(fr3 + (f * 78 + i) * 3, (BYTE[]){ (BYTE)((i + f) % 78 * 3), (BYTE)(200 - (i + f) % 78), 7 }, 3);
+        int lzn = ll_fit(lz, t, &w, fr3, 78, 120, 6.0f, 78, &shown);
+        assert(lzn > 0 && lzn <= LL_ZMAX && shown == 120 && !memcmp(t, (BYTE[]){ 0, 80, 0, 0, 120, 78, 0, 0, 0, 0, 0 }, 11));   // 50 ms: 80 ticks
+        assert(tuz_unpack(lz, lzn, lb, sizeof(lb)) == 120 * 78 * 3 && !memcmp(lb, fr3, 120 * 78 * 3));
+        // its packets join back into the stream; the id follows the timing too
+        ll_id(lz, lzn, t, id); int cnt = (lzn + 219) / 220 + 1; assert(cnt <= 57 && (id[0] & 0x80));
+        for (int f = 0; f < cnt; f++) {
+            ll_pkt(pk, &w, nine, lz, lzn, t, id, f, cnt); assert(pk[18] == f && pk[19] == cnt && !memcmp(pk + 14, id, 4));
+            if (!f) assert(!memcmp(pk + 25, (BYTE[]){ 0, 120, 78 }, 3) && pk[32] == 0 && pk[33] == 80); else memcpy(lj + (f - 1) * 220, pk + 20, 220);
+        }
+        assert(!memcmp(lj, lz, lzn)); t[1] = 81; ll_id(lz, lzn, t, id2); assert(memcmp(id, id2, 4));
+        // what does not compress: fewer frames, evenly picked, the same length; too much even so: none
+        for (int i = 0; i < 120 * 78 * 3; i++) fr3[i] = (BYTE)rand();
+        lzn = ll_fit(lz, t, &w, fr3, 78, 120, 6.0f, 78, &shown);
+        assert(lzn > 0 && lzn <= LL_ZMAX && shown == 40 && t[1] == 240 && t[4] == 40);
+        assert(tuz_unpack(lz, lzn, lb, sizeof(lb)) == 40 * 78 * 3 && !memcmp(lb, fr3, 78 * 3) && !memcmp(lb + 78 * 3, fr3 + 3 * 78 * 3, 78 * 3));
+        for (int i = 0; i < 120 * 208 * 3; i++) fr3[i] = (BYTE)rand();
+        w.model = 61; w.n = 4; assert(!ll_fit(lz, t, &w, fr3, 208, 120, 6.0f, 208, &shown));
+        // fewer LEDs set than the fans have: the rest dark; none or too many: refused
+        w.model = 27; w.n = 3; memset(fr3, 9, sizeof(fr3)); lzn = ll_fit(lz, t, &w, fr3, 50, 20, 1.0f, 78, &shown);
+        assert(tuz_unpack(lz, lzn, lb, sizeof(lb)) == 20 * 78 * 3 && lb[49 * 3] == 9 && lb[50 * 3] == 0 && lb[78 * 3] == 9);
+        assert(!ll_fit(lz, t, &w, fr3, 0, 20, 1.0f, 78, &shown) && !ll_fit(lz, t, &w, fr3, 79, 20, 1.0f, 78, &shown));
+        // SL-INF from the right: the fans swapped in every frame
+        w.model = 36; w.n = 2; w.right = 1;
+        for (int i = 0; i < 2 * 88; i++) memcpy(fr3 + i * 3, (BYTE[]){ (BYTE)i, 0, 0 }, 3);
+        lzn = ll_fit(lz, t, &w, fr3, 88, 2, 0.2f, 88, &shown); assert(tuz_unpack(lz, lzn, lb, sizeof(lb)) == 2 * 88 * 3 && lb[0] == 44 && lb[88 * 3] == 132);
+    }
     // sync off: the slot among the dongle's groups, the next command number
     ll_sync(pl, &g, nine, 8, 1, 10, 0);
     assert(!memcmp(pl, (BYTE[]){ 0x12, 0x27, 1, 1, 1, 1, 1, 1, 9, 9, 9, 9, 9, 9, 2, 8, 1, 10, 0, 0, 0 }, 21));

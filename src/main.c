@@ -597,6 +597,28 @@ static unsigned __stdcall render_thread(void *p) {
             }
         }
         for (int k = 0; k < EXT_SLOTS; k++) if (en[k]) ext_submit(k, ext[k], en[k]);
+        // Lian Li wireless fans take some 2 frames a second over the air: they get the effect as a loop and play it
+        // themselves, baked anew when what they show changed (as the panels above). A test, a preview, a calibration, a
+        // fade and what follows something live go frame by frame
+        for (int k = 0; k < EXT_SLOTS; k++) {
+            static struct { LONG key, gen; int fx, n, live; float br; DWORD due; } lp[EXT_SLOTS];
+            LONG key = en[k] > 0 && en[k] <= LOOP_LEDS ? ext_loop_slot(k) : 0;
+            if (!key) { lp[k].key = 0; continue; }
+            int z = ZONE_EXT0 + k, live = tz == z || iz == z || pv_has(pvm, z) || cm == 2 || (cm && cz == z) || xk < 1 || (off_at && (int)((DWORD)off_at - tk) < OFF_FADE_MS);
+            DWORD tnow = GetTickCount();
+            if (key != lp[k].key || live != lp[k].live || fx != lp[k].fx || en[k] != lp[k].n || br != lp[k].br || cfg_gen != lp[k].gen) {
+                int now_ = key != lp[k].key || live != lp[k].live || fx != lp[k].fx;   // sliders wait until they rest
+                lp[k].key = key; lp[k].live = live; lp[k].fx = fx; lp[k].n = en[k]; lp[k].br = br; lp[k].gen = cfg_gen;
+                lp[k].due = live ? 0 : (now_ ? tnow : tnow + 300) | 1;
+                if (now_) ext_loop(k, NULL, 0, 0, 0);
+            }
+            if (!lp[k].due || (int)(tnow - lp[k].due) < 0) continue;
+            static rgbf frames[LOOP_MAX * LOOP_LEDS]; float secs = 0;
+            lp[k].due = 0;
+            EnterCriticalSection(&cs); int nf = effects_loop(fx, &sc, DEV_EXT, z, LOOP_MAX, en[k], frames, &secs); LeaveCriticalSection(&cs);
+            for (int i = 0; i < nf * en[k]; i++) frames[i] = scalec(frames[i], br);
+            ext_loop(k, frames, en[k], nf, secs);
+        }
 
         // "animating" = any LED of the scene changed (not only the PC hardware: a setup may be LAN lights only)
         // (compared at 8 bits: slow fades that don't move a single LED step still let the loop idle)

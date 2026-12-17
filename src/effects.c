@@ -966,20 +966,51 @@ void effects_render(int fx, const scene_t *sc, const sensors_t *sn, double dt, r
 // fade hides the seam. Frames are 0.3..1 s apart, in whole tenths (the device's time unit); the live clocks are
 // not touched. out[frame * stride + led index]; returns the frame count, 0 when the device shows something live
 // (temperature, audio) that has to be streamed.
-int effects_bake(int fx, const scene_t *sc, int dev, int zone, int max_frames, int stride, rgbf *out, float *step_s) {
+typedef struct { int idx[MAX_LEDS], n, e0, z0, mixed; } bake_t;   // the LEDs, their effect and zone
+static int bake_pick(bake_t *B, int fx, const scene_t *sc, int dev, int zone, int stride) {
     if (!loaded || fx != last_fx) { load_params(); if (fx != last_fx) nbub = 0; }   // zones following the main effect follow this one
     last_fx = fx;
-    int idx[MAX_LEDS], n = 0, e0 = -1, mixed = 0, z0 = 0;
+    B->n = B->mixed = B->z0 = 0; B->e0 = -1;
     for (int i = 0; i < sc->count; i++) {
         const led_t *l = &sc->leds[i];
         if (l->dev != dev || (zone >= 0 && l->zone != zone) || l->index >= stride) continue;
         int z = l->zone >= 0 && l->zone < MAX_ZONES ? l->zone : ZONE_GPU, e = fx == FX_OFF ? FX_OFF : zone_fx(z);
         if (e == FX_TEMP || e == FX_AUDIO || e == FX_SCREEN || (e == FX_CUSTOM && comp_audio)) return 0;   // live: streamed
-        if (e0 < 0) { e0 = e; z0 = z; } else if (e != e0) mixed = 1;
-        idx[n++] = i;
+        if (B->e0 < 0) { B->e0 = e; B->z0 = z; } else if (e != B->e0) B->mixed = 1;
+        B->idx[B->n++] = i;
     }
-    if (!n) return 0;
+    return B->n;
+}
+// nf frames, step seconds apart (0.05 at least), from the live clocks on
+static void bake_frames(const bake_t *B, int fx, const scene_t *sc, int nf, float step, int stride, rgbf *out) {
+    const int *idx = B->idx, n = B->n;
+    // bubbles: a local swarm over this device's lanes, warmed up for 3 s so the loop starts full
+    bubble lb[64]; int nlb = 0;
+    double clk[FX_N];
+    const double sub = 0.05;
+    for (double t = -3; t < (nf - 1) * step + sub / 2 + 1e-6; t += sub) {
+        if (B->e0 == FX_BUBBLES || B->mixed) {
+            float bs = fx_speed[FX_BUBBLES];
+            if (nlb < 64 && rnd() < sub * bs * 4) {
+                const led_t *l = &sc->leds[idx[(int)(rnd() * n) % n]];
+                bubble b = { l->x, 1.15f, 0.25f + 0.2f * rnd(), 0.33f + 0.5f * rnd() };
+                lb[nlb++] = b;
+            }
+            for (int i = 0; i < nlb; i++) lb[i].y -= lb[i].v * (float)sub * bs;
+            for (int i = 0; i < nlb;) if (lb[i].y < -0.2f) lb[i] = lb[--nlb]; else i++;
+        }
+        if (t < -1e-6) continue;
+        int f = (int)(t / step + 0.5);
+        if (fabs(t - f * step) > sub / 2 + 1e-6 || f >= nf) continue;
+        for (int e = 0; e < FX_N; e++) clk[e] = fx_t[e] + f * step * fx_speed[e];
+        for (int k = 0; k < n; k++) out[f * stride + sc->leds[idx[k]].index] = led_color(fx, &sc->leds[idx[k]], clk, lb, nlb);
+    }
+}
 
+int effects_bake(int fx, const scene_t *sc, int dev, int zone, int max_frames, int stride, rgbf *out, float *step_s) {
+    static bake_t B;   // the caller holds the lock
+    if (!bake_pick(&B, fx, sc, dev, zone, stride)) return 0;
+    int e0 = B.e0, z0 = B.z0, mixed = B.mixed;
     float spd = fx_speed[e0] > 0.05f ? fx_speed[e0] : 0.05f;
     int np = zmode[z0] == ZMODE_PALETTE ? znpal[z0] : fx_npal[e0];
     double period;   // in effect-clock units
@@ -1004,27 +1035,46 @@ int effects_bake(int fx, const scene_t *sc, int dev, int zone, int max_frames, i
     if (step < 0.1f) step = 0.1f;
     if (nf > 1) { int f2 = (int)(secs / step + 0.5); if (f2 >= 2 && f2 <= max_frames) nf = f2; }
 
-    // bubbles: a local swarm over this device's lanes, warmed up for 3 s so the loop starts full
-    bubble lb[64]; int nlb = 0;
-    double clk[FX_N];
-    const double sub = 0.05;
-    for (double t = -3; t < (nf - 1) * step + 1e-6; t += sub) {
-        if (e0 == FX_BUBBLES || mixed) {
-            float bs = fx_speed[FX_BUBBLES];
-            if (nlb < 64 && rnd() < sub * bs * 4) {
-                const led_t *l = &sc->leds[idx[(int)(rnd() * n) % n]];
-                bubble b = { l->x, 1.15f, 0.25f + 0.2f * rnd(), 0.33f + 0.5f * rnd() };
-                lb[nlb++] = b;
-            }
-            for (int i = 0; i < nlb; i++) lb[i].y -= lb[i].v * (float)sub * bs;
-            for (int i = 0; i < nlb;) if (lb[i].y < -0.2f) lb[i] = lb[--nlb]; else i++;
-        }
-        if (t < -1e-6) continue;
-        int f = (int)(t / step + 0.5);
-        if (fabs(t - f * step) > sub / 2 + 1e-6 || f >= nf) continue;
-        for (int e = 0; e < FX_N; e++) clk[e] = fx_t[e] + f * step * fx_speed[e];
-        for (int k = 0; k < n; k++) out[f * stride + sc->leds[idx[k]].index] = led_color(fx, &sc->leds[idx[k]], clk, lb, nlb);
-    }
+    bake_frames(&B, fx, sc, nf, step, stride, out);
     *step_s = step;
+    return nf;
+}
+
+// The same for a device that shows each frame as it is, with no fade of its own (Lian Li wireless fans): up to 20
+// frames/s. An effect that repeats loops over exactly one period; any other over LOOP_S seconds, its last LOOP_X going
+// over into its start. max_frames: LOOP_MAX at least. Returns the frame count and the loop's length, 0 when there is
+// nothing to loop (a still picture) or it follows something live
+int effects_loop(int fx, const scene_t *sc, int dev, int zone, int max_frames, int stride, rgbf *out, float *secs_) {
+    static bake_t B;   // the caller holds the lock
+    if (max_frames < LOOP_MAX || !bake_pick(&B, fx, sc, dev, zone, stride) || B.mixed) return 0;
+    int e = B.e0, z = B.z0;
+    if (e == FX_OFF || e == FX_STATIC || zmode[z] == ZMODE_WHITE || zmode[z] == ZMODE_STATIC || zsteady[z]) return 0;
+    float spd = fx_speed[e] > 0.05f ? fx_speed[e] : 0.05f;
+    int np = zmode[z] == ZMODE_PALETTE ? znpal[z] : fx_npal[e];
+    double period = 0;   // in effect-clock units; 0: it does not repeat
+    switch (e) {
+    case FX_FLOW: case FX_PUMP: period = 1 / 0.12; break;
+    case FX_RAINBOW: period = 1 / 0.15; break;
+    case FX_WAVE:    period = 1 / 0.18; break;
+    case FX_COMET:   period = 5; break;
+    case FX_BREATHE: period = (np > 0 ? np : 1) / 0.35; break;
+    case FX_PENDULUM: period = 4; break;
+    case FX_STEPS:   period = (P(P_ST_SEGMENTS) * 0.5 + P(P_ST_PAUSE)) * (np > 1 ? np : 2); break;
+    }
+    double secs = period / spd;
+    if (period && secs <= 60) {
+        int nf = (int)(secs * 20); if (nf > LOOP_MAX) nf = LOOP_MAX;
+        if (nf < 2) return 0;
+        bake_frames(&B, fx, sc, nf, (float)(secs / nf), stride, out);
+        *secs_ = (float)secs;
+        return nf;
+    }
+    const int nf = LOOP_S * 20, x = LOOP_X * 20;
+    bake_frames(&B, fx, sc, nf + x, 0.05f, stride, out);
+    for (int f = 0; f < x; f++) for (int k = 0; k < B.n; k++) {
+        int i = sc->leds[B.idx[k]].index;
+        out[f * stride + i] = mixc(out[(nf + f) * stride + i], out[f * stride + i], smooth01((float)f / x));
+    }
+    *secs_ = LOOP_S;
     return nf;
 }

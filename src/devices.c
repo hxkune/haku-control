@@ -25,12 +25,13 @@ static int     ndevs;
 
 // ---- shared (lock)
 static SRWLOCK lk = SRWLOCK_INIT;
-typedef struct { int id, nleds, per_led, online, fails, enabled, own, same, held, covered, cap; volatile LONG sent; char name[64], host[64], info[96], kind[16], type[12]; int sub, nev; ext_ev ev[EXT_EV]; volatile LONG nsent; LONG nfail; } slot_t;
+typedef struct { int id, nleds, per_led, online, fails, enabled, own, same, held, covered, cap; volatile LONG sent; char name[64], host[64], info[96], kind[16], type[12]; int sub, nev; LONG up; ext_ev ev[EXT_EV]; volatile LONG nsent; LONG nfail; } slot_t;
 static slot_t  slots[EXT_MAX];
 static int     nslots;
 static rgbf    frame[EXT_MAX][EXT_MAX_LEDS];
 static int     frame_n[EXT_MAX];
 static LONG    frame_seq[EXT_MAX];
+static struct { int id, set, n, nf; float secs; rgbf *c; } loops[EXT_MAX];   // a loop on its way to its device (set)
 static volatile LONG layout_new, reload_req, retry_req, run, suspend_req;
 static HANDLE  th, wake, suspend_done;
 
@@ -90,6 +91,7 @@ static void publish_slots(void) {
         strcpy_s(s->type, sizeof(s->type), ty);
         s->id = d->id; s->nleds = n; s->per_led = d->drv->per_led; s->online = d->online; s->fails = d->fails; s->enabled = d->enabled; s->own = d->own; s->same = d->same; s->held = d->held;
         s->covered = d->covered; s->cap = d->cap; InterlockedExchange(&s->sent, (LONG)d->sent_at); InterlockedExchange(&s->nsent, (LONG)d->nsent); s->nfail = (LONG)d->nfail;
+        s->up = d->drv->loop && d->online && d->enabled && !d->own && !d->held && !d->covered ? (LONG)(d->up_at ^ (DWORD)d->id << 24) | 1 : 0;
         s->sub = d->sub; s->nev = d->nev; memcpy(s->ev, d->ev, sizeof(s->ev));
         strcpy_s(s->name, sizeof(s->name), d->name); strcpy_s(s->host, sizeof(s->host), d->host);
         strcpy_s(s->info, sizeof(s->info), d->info); strcpy_s(s->kind, sizeof(s->kind), d->drv->kind);
@@ -312,6 +314,21 @@ static unsigned __stdcall worker(void *p) {
                 if ((int)(now - d->next_try) >= 0 && !opening(d->id) && !other_path_busy(d)) start_open(d);
                 continue;
             }
+            if (d->drv->loop) {
+                AcquireSRWLockExclusive(&lk);
+                int set = loops[k].set && loops[k].id == d->id, ln = loops[k].n, nf = loops[k].nf; float secs = loops[k].secs; rgbf *lc = loops[k].c;
+                if (set) { loops[k].set = 0; loops[k].c = NULL; }
+                ReleaseSRWLockExclusive(&lk);
+                if (set) {
+                    BYTE *b = lc ? malloc((size_t)nf * ln * 3) : NULL;
+                    for (int i = 0; b && i < nf * ln; i++) {   // warmth and direction, as on the frames below
+                        rgbf c = lc[d->reverse ? i / ln * ln + ln - 1 - i % ln : i];
+                        b[i * 3] = to8(c.r * d->gain[0]); b[i * 3 + 1] = to8(c.g * d->gain[1]); b[i * 3 + 2] = to8(c.b * d->gain[2]);
+                    }
+                    free(lc);
+                    d->drv->loop(d, b, ln, nf, secs);
+                }
+            }
             // frame from the render thread
             int n = 0; LONG seq;
             AcquireSRWLockShared(&lk);
@@ -468,6 +485,23 @@ void ext_submit(int k, const rgbf *c, int n) {
     AcquireSRWLockExclusive(&lk);
     memcpy(frame[k], c, n * sizeof(rgbf));
     frame_n[k] = n; frame_seq[k]++;
+    ReleaseSRWLockExclusive(&lk);
+    if (wake) SetEvent(wake);
+}
+
+LONG ext_loop_slot(int k) {
+    AcquireSRWLockShared(&lk);
+    LONG r = k >= 0 && k < nslots ? slots[k].up : 0;
+    ReleaseSRWLockShared(&lk);
+    return r;
+}
+void ext_loop(int k, const rgbf *c, int n, int nf, float secs) {
+    if (k < 0 || k >= EXT_MAX) return;
+    rgbf *b = nf > 1 && n > 0 ? malloc((size_t)nf * n * sizeof(rgbf)) : NULL;
+    if (b) memcpy(b, c, (size_t)nf * n * sizeof(rgbf));
+    AcquireSRWLockExclusive(&lk);
+    free(loops[k].c);
+    loops[k].c = b; loops[k].n = n; loops[k].nf = nf; loops[k].secs = secs; loops[k].set = 1; loops[k].id = k < nslots ? slots[k].id : -1;
     ReleaseSRWLockExclusive(&lk);
     if (wake) SetEvent(wake);
 }

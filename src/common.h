@@ -129,6 +129,11 @@ void effects_render(int effect, const scene_t *sc, const sensors_t *sn, double d
 void effects_reset(void);
 int  effects_bake(int effect, const scene_t *sc, int dev, int zone, int max_frames, int stride, rgbf *out, float *step);   // a device's loop, see effects.c
 void zone_section(int zone, char *out, int cap);
+#define LOOP_S   6      // effects_loop: seconds of an effect that does not repeat
+#define LOOP_X   2      // and of its end going over into its start
+#define LOOP_MAX 240    // its frames at most
+#define LOOP_LEDS 208   // LEDs of a device that plays one, at most (lianli.c LL_LEDS)
+int  effects_loop(int effect, const scene_t *sc, int dev, int zone, int max_frames, int stride, rgbf *out, float *secs);   // the same, for a device without a fade
 int  effects_need_gpu_temp(void);
 int  effects_need_audio(void);
 int  effects_audio_state(void);   // -2 not shown, -1 no capture, 0 silence, 1 sound
@@ -204,6 +209,8 @@ int  ext_slot_strip(int k);               // 1: addressable strip, 0: separate l
 void ext_slot_type(int k, char *out, int cap);   // strip, tv, bars, floor, lamp, panels, bulb
 int  ext_layout_changed(void);            // 1 once after a device appeared / changed its LED count
 void ext_submit(int k, const rgbf *c, int n);
+LONG ext_loop_slot(int k);                // a device that plays a loop itself, lit now: a number that changes when it comes back; else 0
+void ext_loop(int k, const rgbf *c, int n, int nf, float secs);   // its loop, nf frames of n; nf 0: none, the frames as they come
 void ext_scan(void);                      // look for devices on the LAN (background)
 int  ext_add(const char *kind, const char *host, int sub, const char *name, int leds);
 void ext_remove(int id);
