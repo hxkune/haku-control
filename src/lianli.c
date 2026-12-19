@@ -210,20 +210,21 @@ static void ll_frames(BYTE f[4][64], int ch, int rx, const BYTE *pl) {
 }
 // a group's duty: 12 10 <group> <dongle> <receiver type> <channel> <slot: 1-based among the groups bound to the dongle,
 // in reply order> <duty per fan, 0..255; slots past the fan count 0>
+// a receiver number and channel a group can have (the maker's client hands out 1..13 and channels up to 39): the duty
+// command writes both back into the group, so one latched wrong is not written again
+static int ll_addr_ok(const ll_dev *v) { return v->rx >= 1 && v->rx < 14 && v->ch >= 1 && v->ch <= 39; }
 static void ll_speed(BYTE *pl, const ll_dev *v, const BYTE *master, int slot, int duty) {
     memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x10; memcpy(pl + 2, v->mac, 6); memcpy(pl + 8, master, 6);
     pl[14] = (BYTE)v->rx; pl[15] = (BYTE)v->ch; pl[16] = (BYTE)slot;
     for (int f = 0; f < v->n; f++) pl[17 + f] = (BYTE)duty;
 }
 // the clock broadcast, once a second: without it the fans take the host as gone and run on their own. 12 14, the dongle
-// at 8, then a 220-byte block (sensor readouts for fans with screens, left 0; the date at 32..38). The first one after
-// opening marks the head unset (0x14) and carries only the block's tail
-static void ll_beat(BYTE *pl, const BYTE *master, const SYSTEMTIME *t, int first) {
-    BYTE b[220] = { 0 };
-    b[32] = (BYTE)(t->wYear >> 8); b[33] = (BYTE)t->wYear; b[34] = (BYTE)t->wMonth; b[35] = (BYTE)t->wDay;
-    b[36] = (BYTE)t->wHour; b[37] = (BYTE)t->wMinute; b[38] = (BYTE)t->wSecond;
-    memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x14; memcpy(pl + 8, master, 6);
-    if (first) { memset(pl + 14, 0x14, 50); memcpy(pl + 64, b + 50, 170); } else memcpy(pl + 14, b, 220);
+// at 8, then the head (14..63) marked unset (0x14) in every one, then the tail of a 220-byte block (per-receiver
+// settings for fans with screens, left 0). Fans read their receiver number and channel from that head: with the
+// sensor block's head there (zeros and the date, as haku sent after the first one up to 0.4.104) a group latched a
+// wrong address and dropped off its dongle until rebound (report 99afc49108; lian-li-linux sends 0x14 there always)
+static void ll_beat(BYTE *pl, const BYTE *master) {
+    memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x14; memcpy(pl + 8, master, 6); memset(pl + 14, 0x14, 50);
 }
 
 // the dongle a reply is from: its own record, else the transmitter's address (open), else the last one known. The
@@ -306,7 +307,7 @@ static int rd(WINUSB_INTERFACE_HANDLE w, BYTE *b, int n, ULONG ms) {
 }
 
 // the transmitter, open only while some group has a speed set
-static struct { HANDLE f; WINUSB_INTERFACE_HANDLE w; BYTE master[6]; int ch, beat; DWORD tried; } T = { INVALID_HANDLE_VALUE };
+static struct { HANDLE f; WINUSB_INTERFACE_HANDLE w; BYTE master[6]; int ch; DWORD tried; } T = { INVALID_HANDLE_VALUE };
 static struct { BYTE pl[240]; int ch, rx; } sent[LL_GROUPS];   // what went out last tick, for the full-speed send when the receiver is lost
 static int nsent;
 // the groups haku lights (drv_lianli): colours from the devices worker, sent from this thread. todo after close: 1 an
@@ -365,7 +366,7 @@ static int tx_open(int ch) {
         if (!WinUsb_WritePipe(T.w, 0x01, q, 64, &put, NULL) || put != 64) { tx_close("err", GetLastError()); return 0; }
         int got = rd(T.w, r, 64, 500);
         if (got >= 13 && r[0] == 0x11 && memcmp(r + 1, (BYTE[6]){ 0 }, 6) && (r[7] | r[8] | r[9] || r[10] > 1)) {
-            memcpy(T.master, r + 1, 6); T.ch = ch; T.beat = 0;
+            memcpy(T.master, r + 1, 6); T.ch = ch;
             logf_("lianli: transmitter open, dongle %02x:%02x:%02x:%02x:%02x:%02x on channel %d, firmware %d.%d", r[1], r[2], r[3], r[4], r[5], r[6], ch, r[11], r[12]);
             tx_state("ok", 0);
             return 1;
@@ -394,15 +395,13 @@ static void drive(const ll_dev *d, int n) {
     int ch = 8;   // shortcut: the first set group's channel for the dongle's own; every receiver seen so far reports one channel
     for (int i = 0; i < n; i++) if (pct[i] || on[i]) { ch = d[i].ch; break; }
     if (!T.w && !tx_open(ch)) return;
-    SYSTEMTIME t; GetLocalTime(&t);
-    BYTE pl[240]; ll_beat(pl, T.master, &t, !T.beat);
+    BYTE pl[240]; ll_beat(pl, T.master);
     if (!tx_send(T.ch, 0xFF, pl)) return;
-    T.beat = 1;
     int k = 0;
     for (int i = 0, slot = 0; i < n; i++) {
         if (memcmp(d[i].master, T.master, 6)) continue;
         slot++;
-        if (!pct[i] || k >= LL_GROUPS) continue;
+        if (!pct[i] || k >= LL_GROUPS || !ll_addr_ok(&d[i])) continue;
         ll_speed(pl, &d[i], T.master, slot, (pct[i] * 255 + 50) / 100);
         if (k >= nsent || memcmp(sent[k].pl, pl, 240)) logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x set to %d %% (slot %d)", d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5], pct[i], slot);
         if (!tx_send(d[i].ch, d[i].rx, pl)) return;
@@ -820,15 +819,14 @@ int main(void) {
     ll_frames(f, 8, 2, pl);
     for (int i = 0; i < 4; i++) assert(f[i][0] == 0x10 && f[i][1] == i && f[i][2] == 8 && f[i][3] == 2 && !memcmp(f[i] + 4, pl + i * 60, 60));
     assert(f[3][63] == 239);
-    // the clock broadcast: whole block, then the first one's unset head
-    SYSTEMTIME t = { 2031, 12, 0, 25, 23, 59, 58 };
-    ll_beat(pl, dongle, &t, 0);
-    assert(pl[0] == 0x12 && pl[1] == 0x14 && !memcmp(pl + 8, dongle, 6) && !memcmp(pl + 14 + 32, (BYTE[]){ 0x07, 0xef, 12, 25, 23, 59, 58 }, 7));
+    // the clock broadcast: the head unset in every one (a receiver number or channel of 0 there loses a group)
+    ll_dev a = { { 0 }, { 0 }, 8, 1 }; assert(ll_addr_ok(&a));
+    a.rx = 254; assert(!ll_addr_ok(&a)); a.rx = 0; assert(!ll_addr_ok(&a)); a.rx = 13; a.ch = 0; assert(!ll_addr_ok(&a)); a.ch = 39; assert(ll_addr_ok(&a));
+    memset(pl, 0xAA, 240); ll_beat(pl, dongle);
+    assert(pl[0] == 0x12 && pl[1] == 0x14 && !memcmp(pl + 8, dongle, 6));
     for (int i = 2; i < 8; i++) assert(!pl[i]);
-    for (int i = 234; i < 240; i++) assert(!pl[i]);
-    ll_beat(pl, dongle, &t, 1);
     for (int i = 14; i < 64; i++) assert(pl[i] == 0x14);
-    for (int i = 64; i < 240; i++) assert(!pl[i]);   // the tail past the date is all zero
+    for (int i = 64; i < 240; i++) assert(!pl[i]);
     // model, sync, command number and effect from the record (the parser test's group: sync on, as 0x66 has 0x40)
     memcpy(p - REC + 20, (BYTE[]){ 0x81, 2, 3, 4, 0, 61 }, 6); (p - REC)[40] = 9;
     r[0] = 0x10; assert(ll_parse(r, sizeof(r), 1, d, 4, m, &rep) == 1);
