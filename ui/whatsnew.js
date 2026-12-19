@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.104',
+    en: ['Lian Li wireless fans: animated effects no longer stutter. haku now sends the fans the whole animation, and they play it themselves at up to 20 frames a second instead of about 2. Effects that follow sound, temperature or the screen still go frame by frame.'],
+    ru: ['Беспроводные вентиляторы Lian Li: анимированные эффекты больше не дёргаются. Теперь haku отправляет вентиляторам всю анимацию целиком, и они проигрывают её сами, до 20 кадров в секунду вместо примерно 2. Эффекты по звуку, температуре и экрану по-прежнему идут покадрово.'],
+    fr: ['Ventilateurs sans fil Lian Li : les effets animés ne saccadent plus. haku envoie désormais toute l’animation aux ventilateurs, qui la jouent eux-mêmes jusqu’à 20 images par seconde au lieu d’environ 2. Les effets qui suivent le son, la température ou l’écran passent toujours image par image.'] },
   { v: '0.4.103',
     en: ['Motherboard fans: when haku gives a fan back to the board, it no longer takes the return as failed and writes the old speed again every 2 seconds (“the board did not take back the setting”).'],
     ru: ['Вентиляторы материнской платы: когда haku возвращает вентилятор плате, он больше не считает возврат неудачным и не записывает старую скорость заново каждые 2 секунды («the board did not take back the setting»).'],
