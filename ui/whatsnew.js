@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.105',
+    en: ['Lian Li wireless fans: the clock signal haku sends them every second no longer makes a group lose its pairing (it then showed “not answering” and spun at full speed). A group that already lost it needs pairing once more in L-Connect.'],
+    ru: ['Беспроводные вентиляторы Lian Li: сигнал часов, который haku отправляет им каждую секунду, больше не сбивает привязку группы (она показывала «not answering» и крутилась на полной скорости). Группу, которая уже слетела, нужно один раз заново привязать в L-Connect.'],
+    fr: ['Ventilateurs sans fil Lian Li : le signal d’horloge que haku leur envoie chaque seconde ne fait plus perdre son appairage à un groupe (il affichait « not answering » et tournait à fond). Un groupe déjà désappairé doit être appairé une fois de plus dans L-Connect.'] },
   { v: '0.4.104',
     en: ['Lian Li wireless fans: animated effects no longer stutter. haku now sends the fans the whole animation, and they play it themselves at up to 20 frames a second instead of about 2. Effects that follow sound, temperature or the screen still go frame by frame.'],
     ru: ['Беспроводные вентиляторы Lian Li: анимированные эффекты больше не дёргаются. Теперь haku отправляет вентиляторам всю анимацию целиком, и они проигрывают её сами, до 20 кадров в секунду вместо примерно 2. Эффекты по звуку, температуре и экрану по-прежнему идут покадрово.'],
