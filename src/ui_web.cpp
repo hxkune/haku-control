@@ -326,6 +326,7 @@ static void on_message(const std::string &js) {
         int r = app_preview_keep(); char b[48]; snprintf(b, sizeof(b), "{\"type\":\"preview_done\",\"r\":%d}", r); post(b); post_state();
     }
     else if (cmd == "calib") app_calib(field(js, "zone").c_str(), atoi(field(js, "mode").c_str()), atoi(field(js, "from").c_str()), atoi(field(js, "n").c_str()));
+    else if (cmd == "ll_bind") { ll_bind(field(js, "mac").c_str()); post_status(); }   // not in remote_allowed: writes the pairing into the fans
     else if (cmd == "dev_retry") { ext_retry(); post_status(); }   // Retry now: every device not connected, the waits start over
     else if (cmd == "dev_check") { std::string id = field(js, "id"); ext_retry(); net_check_start(atoi(id.c_str()), cfg_get(("dev." + id).c_str(), "host", "")); post_status(); }
     else if (cmd == "pair") { std::string ip = field(js, "ip"); nano_pair_start_ip(ip.c_str()); post_status(); }

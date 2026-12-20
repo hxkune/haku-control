@@ -739,13 +739,30 @@
     setCfg('fans', 'fan2_look', 'sl'); FAN.sig = ''; updateFans();
     ok(look($('#fan-panel [data-g="1"] .fanic')) === '', 'a mixed group shows a plain one');
     updateLL(); const ll = $$('#ll-list .found-row');
-    ok(ll.length === 2 && ll.every(r => look(r.querySelector('.fanic')) === 'sl'), 'Lian Li groups: lit edges');
+    ok(ll.length === 3 && ll.every(r => look(r.querySelector('.fanic')) === 'sl'), 'Lian Li groups: lit edges');
     // lianli.c's give-up after 10 asks: the group says its board ARGB sync would not go off, or back on
     const g0 = S.ll.g[0], sm = () => $('#ll-list .found-row small').textContent;
     ok(!sm().includes(t('ll.sync.1')) && !sm().includes(t('ll.sync.2')), 'a group that synced as asked says nothing: ' + sm());
     g0.sync = 1; updateLL(); ok(sm().includes(t('ll.sync.1')), 'sync would not go off: ' + sm());
     g0.sync = 2; updateLL(); ok(sm().includes(t('ll.sync.2')) && !sm().includes(t('ll.sync.1')), 'sync would not go back on: ' + sm());
     delete g0.sync; updateLL(); ok(!sm().includes(t('ll.sync.2')), 'the note goes with it: ' + sm());
+    await fanReset();
+  });
+
+  test('fans: a Lian Li group that lost its pairing: Pair binds it, a failure says why', async () => {
+    await fresh(); await fanReset();
+    const row = mac => [...$$('#ll-list .found-row')].find(r => r.textContent.includes(mac)), mac = '41:c9:ef:62:32:e1', g = () => STATE.ll.g.find(x => x.mac === mac);
+    const snap = { ...g() }; updateLL();
+    ok(row(mac).textContent.includes(t('ll.free')) && !row(mac).textContent.includes(t('ll.other')) && !row(mac).querySelector('select'), 'says lost, no speed: ' + row(mac).textContent);
+    ok(!row('3a:10:c4:22:9e:05').querySelector('[data-bind]') && !row('7c:9c:06:f5:17:e1').querySelector('[data-bind]'), 'Pair only on the lost one');
+    window.mockBindFail = 'no'; row(mac).querySelector('[data-bind]').click(); await wait(20);
+    ok(sent.some(o => o.cmd === 'll_bind' && o.mac === mac), 'Pair sent nothing');
+    ok(row(mac).textContent.includes(t('ll.bd.run')) && !row(mac).querySelector('[data-bind]'), 'while it runs: ' + row(mac).textContent);
+    await wait(400);
+    ok(row(mac).textContent.includes(t('ll.bd.no')) && row(mac).querySelector('[data-bind]'), 'failed: why, and Pair again: ' + row(mac).textContent);
+    delete window.mockBindFail; row(mac).querySelector('[data-bind]').click(); await wait(400);
+    ok(row(mac).querySelector('select') && !row(mac).querySelector('[data-bind]') && !row(mac).textContent.includes(t('ll.free')) && !row(mac).textContent.includes(t('ll.bd.no')), 'bound: a speed, nothing else: ' + row(mac).textContent);
+    STATE.ll.g[STATE.ll.g.indexOf(g())] = snap; delete STATE.ll.bd;
     await fanReset();
   });
 

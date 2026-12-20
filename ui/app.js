@@ -5197,14 +5197,23 @@ function updateLL() {
   const sel = d => { const cur = cv('fans', 'll_' + d.mac.replace(/:/g, ''), '');
     return `<select class="select" data-mac="${esc(d.mac)}" aria-label="${esc(t('ll.speed'))}"><option value="">${t('ll.own')}</option>${[30, 40, 50, 60, 70, 80, 90, 100].map(p =>
       `<option value="${p}"${String(p) === cur ? ' selected' : ''}>${p} %</option>`).join('')}</select>`; };
+  // a Pair asked for this group (lianli.c bind_step): run, ok, or why not (tx no gone taken full)
+  const bd = d => L.bd && L.bd.mac === d.mac ? L.bd.st : '';
   // shortcut: every fan group drawn as UNI FAN SL (lit edges); the receiver does not tell SL from TL, a per-group pick if TL owners ask
   const html = g.map(d => `<div class="found-row"><span class="kind${d.type ? '' : ' kind-ic'}">${d.type ? '' : fanIcon('sl')}${t(d.type ? 'link.k.dev' : 'link.k.fan')}</span>
-    <div class="what"><b>${esc(t('ll.n', d.n))}</b><small>${esc([d.mac + (d.own ? '' : ' · ' + t('ll.other')) + (d.sync ? ' · ' + t('ll.sync.' + d.sync) : ''),
+    <div class="what"><b>${esc(t('ll.n', d.n))}</b><small>${esc([d.mac + (d.free ? ' · ' + t('ll.free') : d.own ? '' : ' · ' + t('ll.other')) + (d.sync ? ' · ' + t('ll.sync.' + d.sync) : '')
+        + (bd(d) && bd(d) !== 'ok' ? ' · ' + t('ll.bd.' + bd(d)) : ''),
       ...(d.rpm || []).map((r, i) => t('link.rpm', r) + ' ' + (d.pct || [])[i] + '%')].join(' · '))}</small></div>
-    <span class="added">${d.own && !d.type && d.n ? sel(d) : ''}</span></div>`).join('');
+    <span class="added">${d.free && L.st === 'ok' ? (bd(d) === 'run' ? '' : `<button class="btn small ghost" type="button" data-bind="${esc(d.mac)}" title="${esc(t('ll.bind.tip'))}"><span>${esc(t('ll.bind'))}</span></button>`)
+      : d.own && !d.type && d.n ? sel(d) : ''}</span></div>`).join('');
   const list = $('#ll-list');
   if (list.dataset.html !== html && !list.contains(document.activeElement)) { list.dataset.html = html; list.innerHTML = html; }
 }
+// Pair: a group bound to no receiver (or one that lost its address on this one) bound to the dongle haku uses
+$('#ll-list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-bind]'); if (!b) return;
+  b.disabled = true; b.blur(); send({ cmd: 'll_bind', mac: b.dataset.bind });
+});
 $('#ll-list').addEventListener('change', e => {
   const s = e.target.closest('select[data-mac]'); if (!s) return;
   setCfg('fans', 'll_' + s.dataset.mac.replace(/:/g, ''), s.value); s.blur();

@@ -307,6 +307,7 @@ void fans_link(int n, const int *chn, const int *pump, const int *rpm, int hot, 
 void ll_start(void);
 void ll_stop(void);
 int  ll_json(char *out, int cap);
+int  ll_bind(const char *mac);   // the window's Pair: bind a group that lost its dongle to this one (0: one is still going)
 // ---- sio.c: the board's Super I/O fan controls (Nuvoton NCT67xx) over PawnIO; one thread only (fans.c)
 int cpu_can(void); float cpu_last(void);   // whether it reads, the last reading (NAN when none is followed)
 float cpu_temp(void);                   // °C (cputemp.c, PawnIO), NAN when the CPU does not read

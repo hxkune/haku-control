@@ -218,6 +218,30 @@ static void ll_speed(BYTE *pl, const ll_dev *v, const BYTE *master, int slot, in
     pl[14] = (BYTE)v->rx; pl[15] = (BYTE)v->ch; pl[16] = (BYTE)slot;
     for (int f = 0; f < v->n; f++) pl[17 + f] = (BYTE)duty;
 }
+// binding a group to this dongle (lian-li-linux wireless/bind.rs): the duty command with the dongle, a free receiver
+// number, the dongle's channel, the next slot and the group's own duties, to receiver 0xFF on the channel the group
+// reports. It took when the group reports all three back; then the dongle keeps its list (12 15, SaveConfig). Only a
+// group bound to no dongle, or to this one with an address it cannot have (report 3fae97be02: master 0, rx 254)
+static int ll_bindable(const ll_dev *v, const BYTE *master) {
+    static const BYTE zero[6];
+    return memcmp(master, zero, 6) && v->type != 0xFF && (!memcmp(v->master, zero, 6) || (!memcmp(v->master, master, 6) && !ll_addr_ok(v)));
+}
+// a receiver number no group bound here has, from the highest one up and then from 1 (0: none left, or 10 bound)
+static int ll_free_rx(const ll_dev *d, int n, const BYTE *master) {
+    int used[14] = { 0 }, start = 1, bound = 0;
+    for (int i = 0; i < n; i++) if (!memcmp(d[i].master, master, 6) && ll_addr_ok(&d[i])) { bound++; used[d[i].rx] = 1; if (d[i].rx > start) start = d[i].rx; }
+    for (int k = 0; k < 13 && bound < 10; k++) { int rx = (start - 1 + k) % 13 + 1; if (!used[rx]) return rx; }
+    return 0;
+}
+static void ll_bindpkt(BYTE *pl, const ll_dev *v, const BYTE *master, int rx, int ch, int slot) {
+    ll_dev t = *v; t.rx = rx; t.ch = ch;
+    ll_speed(pl, &t, master, slot, 0);
+    for (int f = 0; f < 4; f++) pl[17 + f] = (BYTE)v->duty[f];
+}
+static void ll_savepkt(BYTE *pl, const BYTE *master) {
+    memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x15; memset(pl + 2, 0xFF, 6); memcpy(pl + 8, master, 6); pl[14] = 0xFF;
+}
+
 // the clock broadcast, once a second: without it the fans take the host as gone and run on their own. 12 14, the dongle
 // at 8, then the head (14..63) marked unset (0x14) in every one, then the tail of a 220-byte block (per-receiver
 // settings for fans with screens, left 0). Fans read their receiver number and channel from that head: with the
@@ -318,6 +342,9 @@ static struct { BYTE mac[6]; int on, todo, tries, synced, stries, sfail; BYTE rg
     int loop, noloop; } L[LL_GROUPS];   // loop: it plays the loop, not rgb; noloop: the group did not take one
 static struct { BYTE mac[6], t[11], fx[4], z[LL_ZMAX]; int zn; } P[LL_GROUPS];   // each slot's loop packed, this thread's own
 static HANDLE rgb_ev;
+// a group being bound (ll_bind, from the window; one at a time): st 1 asked, 2 sent (tries rounds so far), 3 bound,
+// 4 not (why); rx: the receiver number it is given; at: when it was asked
+static struct { BYTE mac[6]; int st, rx, tries; const char *why; DWORD at; } B;
 static int lit(const BYTE *mac) {   // under cs: the slot of a group haku lights, or -1
     for (int k = 0; k < LL_GROUPS; k++) if ((L[k].on || L[k].todo) && !memcmp(L[k].mac, mac, 6)) return k;
     return -1;
@@ -389,11 +416,12 @@ static void lights(const ll_dev *d, int n, int check);
 static void drive(const ll_dev *d, int n) {
     int pct[LL_GROUPS], on[LL_GROUPS], any = 0;
     EnterCriticalSection(&cs);
-    for (int i = 0; i < n; i++) any |= ((pct[i] = ll_want(&d[i])) > 0) | (on[i] = lit(d[i].mac) >= 0);
+    int binding = B.st == 1 || B.st == 2;
+    for (int i = 0; i < n; i++) any |= ((pct[i] = ll_want(&d[i])) > 0) | (on[i] = lit(d[i].mac) >= 0 || (binding && !memcmp(d[i].mac, B.mac, 6)));
     LeaveCriticalSection(&cs);
     if (!any) { if (T.w) tx_close("off", 0); T.tried = 0; return; }
     int ch = 8;   // shortcut: the first set group's channel for the dongle's own; every receiver seen so far reports one channel
-    for (int i = 0; i < n; i++) if (pct[i] || on[i]) { ch = d[i].ch; break; }
+    for (int i = 0; i < n; i++) if ((pct[i] || on[i]) && d[i].ch >= 1 && d[i].ch <= 39) { ch = d[i].ch; break; }
     if (!T.w && !tx_open(ch)) return;
     BYTE pl[240]; ll_beat(pl, T.master);
     if (!tx_send(T.ch, 0xFF, pl)) return;
@@ -495,6 +523,46 @@ static void drive_lost(void) {
     if (T.w) tx_close("off", 0);
 }
 
+// after each poll, while a group is being bound: the bind command 6 times (30 ms apart, as lian-li-linux does) each
+// second until the group reports this dongle, the receiver number given and the dongle's channel; 5 rounds at most,
+// 20 s at most from the ask (no transmitter, the group not heard)
+static void bind_step(const ll_dev *d, int n) {
+    EnterCriticalSection(&cs);
+    int st = B.st, rx = B.rx, tries = B.tries; BYTE m[6]; memcpy(m, B.mac, 6); DWORD at = B.at;
+    LeaveCriticalSection(&cs);
+    if (st != 1 && st != 2) return;
+    const ll_dev *v = NULL; int before = 0, all = 0;
+    for (int i = 0; i < n; i++)
+        if (!memcmp(d[i].mac, m, 6)) v = &d[i];
+        else if (T.w && !memcmp(d[i].master, T.master, 6)) { all++; if (!v) before++; }
+    const char *why = NULL; BYTE pl[240];
+    if (!T.w) why = GetTickCount() - at > 20000 ? "tx" : NULL;
+    else if (st == 2 && v && !memcmp(v->master, T.master, 6) && v->rx == rx && v->ch == T.ch) {
+        ll_savepkt(pl, T.master);
+        for (int r = 0; r < 3; r++) { if (!tx_send(T.ch, 0xFF, pl)) break; Sleep(200); }
+        logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x bound to this dongle as receiver %d on channel %d", m[0], m[1], m[2], m[3], m[4], m[5], rx, T.ch);
+        EnterCriticalSection(&cs); B.st = 3; LeaveCriticalSection(&cs);
+        return;
+    }
+    else if (tries >= 5 || GetTickCount() - at > 20000) why = v ? "no" : "gone";
+    else if (st == 1 && v && !ll_bindable(v, T.master)) why = "taken";
+    else if (st == 1 && v && !(rx = ll_free_rx(d, n, T.master))) why = "full";
+    else {
+        if (v) {
+            int slot = 1 + (memcmp(v->master, T.master, 6) ? all : before);
+            ll_bindpkt(pl, v, T.master, rx, T.ch, slot);
+            if (!tries) logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x binding as receiver %d, channel %d, slot %d (it reported %d on %d)", m[0], m[1], m[2], m[3], m[4], m[5], rx, T.ch, slot, v->rx, v->ch);
+            for (int r = 0; r < 6; r++) { if (!tx_send(v->ch >= 1 && v->ch <= 39 ? v->ch : T.ch, 0xFF, pl)) break; Sleep(30); }   // the channel it is on; the payload's address picks it
+        }
+        if (v || st == 2) tries++;   // not heard before the first round: waits for it (up to the 20 s)
+        EnterCriticalSection(&cs); B.st = v || st == 2 ? 2 : 1; B.rx = rx; B.tries = tries; LeaveCriticalSection(&cs);
+        return;
+    }
+    if (!why) return;
+    logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x not bound (%s, %d round(s))", m[0], m[1], m[2], m[3], m[4], m[5], why, tries);
+    EnterCriticalSection(&cs); B.st = 4; B.why = why; LeaveCriticalSection(&cs);
+}
+
 // the first replies of a run go to the log as they came, for receivers whose firmware answers otherwise, and then
 // (up to 40 more) each reply where a fan's rpm turns 0 or comes back
 static int dumps = 6, changes = 40, fail_e;
@@ -535,6 +603,7 @@ static int poll(WINUSB_INTERFACE_HANDLE w, int *pages) {
     S.st = "ok"; S.err = 0; S.reported = rep; S.n = n; memcpy(S.master, m, 6); memcpy(S.d, d, sizeof(ll_dev) * n);
     LeaveCriticalSection(&cs);
     drive(d, n);
+    bind_step(d, n);
     auto_add(d, n, m);
     return 1;
 }
@@ -611,7 +680,8 @@ void ll_stop(void) {
 
 static int mac_s(char *o, const BYTE *m) { return sprintf(o, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]); }
 // {"st":..,"err":..,"rep":..,"g":[{"mac","own":bound to this dongle (or the reply named no dongle: TL receivers leave it out),"ch","type","n","rpm":[],"pct":[],
-// "sync":1 its board ARGB sync would not go off for haku's colours, 2 would not go back on when haku let go (only then)}]}
+// "sync":1 its board ARGB sync would not go off for haku's colours, 2 would not go back on when haku let go (only then),
+// "free":1 bound to no dongle or lost its address here (it can be bound)}], "bd":{"mac","st": run, ok, or why not: tx no gone taken full}}
 int ll_json(char *out, int cap) {
     if (!th) return jcat(out, cap, 0, "{\"st\":\"none\"}");
     EnterCriticalSection(&cs);
@@ -624,11 +694,14 @@ int ll_json(char *out, int cap) {
         n = jcat(out, cap, n, "],\"pct\":[");
         for (int f = 0; f < v->n; f++) n = jcat(out, cap, n, "%s%d", f ? "," : "", (v->duty[f] * 100 + 127) / 255);
         n = jcat(out, cap, n, "]");
+        if (ll_bindable(v, S.master)) n = jcat(out, cap, n, ",\"free\":1");
         for (int k = 0; k < LL_GROUPS; k++)
             if (!memcmp(L[k].mac, v->mac, 6) && (L[k].sfail == 1 && L[k].on && v->sync || L[k].sfail == 2 && !v->sync)) { n = jcat(out, cap, n, ",\"sync\":%d", L[k].sfail); break; }
         n = jcat(out, cap, n, "}");
     }
-    n = jcat(out, cap, n, "]}");
+    n = jcat(out, cap, n, "]");
+    if (B.st) { char a[18]; mac_s(a, B.mac); n = jcat(out, cap, n, ",\"bd\":{\"mac\":\"%s\",\"st\":\"%s\"}", a, B.st < 3 ? "run" : B.st == 3 ? "ok" : B.why); }
+    n = jcat(out, cap, n, "}");
     LeaveCriticalSection(&cs);
     return n;
 }
@@ -639,6 +712,15 @@ static int ll_mac(const char *s, BYTE *m) {
     if (sscanf_s(s, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) return 0;
     for (int i = 0; i < 6; i++) m[i] = (BYTE)v[i];
     return 1;
+}
+// the window's Pair button: a group to bind to this dongle (bind_step does it); 0 when one is still going (25 s at most)
+int ll_bind(const char *mac) {
+    BYTE m[6]; int ok;
+    if (!th || !ll_mac(mac, m)) return 0;
+    EnterCriticalSection(&cs);
+    if ((ok = (B.st != 1 && B.st != 2) || GetTickCount() - B.at > 25000)) { memcpy(B.mac, m, 6); B.st = 1; B.rx = B.tries = 0; B.why = ""; B.at = GetTickCount(); }
+    LeaveCriticalSection(&cs);
+    return ok;
 }
 static const ll_dev *heard(const BYTE *mac) {   // under cs: the group as last read, bound to this dongle (any: none known yet)
     int any = !memcmp(S.master, (BYTE[6]){ 0 }, 6);
@@ -827,6 +909,30 @@ int main(void) {
     for (int i = 2; i < 8; i++) assert(!pl[i]);
     for (int i = 14; i < 64; i++) assert(pl[i] == 0x14);
     for (int i = 64; i < 240; i++) assert(!pl[i]);
+    // binding (report 3fae97be02): two groups here on receiver 1 (a duplicate), one with master 0 and rx 254, one on another dongle
+    {
+        static const BYTE other[6] = { 7, 7, 7, 7, 7, 7 };
+        ll_dev g[4] = { 0 };
+        for (int i = 0; i < 4; i++) { g[i].mac[0] = (BYTE)(i + 1); g[i].ch = 8; g[i].rx = 1; g[i].n = 3; memcpy(g[i].master, i == 3 ? other : dongle, 6); }
+        memset(g[2].master, 0, 6); g[2].rx = 254; g[2].duty[0] = 77; g[2].duty[2] = 99;
+        assert(!ll_bindable(&g[0], dongle) && ll_bindable(&g[2], dongle) && !ll_bindable(&g[3], dongle) && !ll_bindable(&g[2], (BYTE[6]){ 0 }));
+        g[0].rx = 254; assert(ll_bindable(&g[0], dongle)); g[0].rx = 1;   // this dongle's, with an address it cannot have
+        g[3].type = 0xFF; memset(g[3].master, 0, 6); assert(!ll_bindable(&g[3], dongle)); memcpy(g[3].master, other, 6); g[3].type = 0;
+        assert(ll_free_rx(g, 4, dongle) == 2);
+        g[1].rx = 13; assert(ll_free_rx(g, 4, dongle) == 2);    // from 13 up: wraps to 1 (taken), then 2
+        g[1].rx = 5; assert(ll_free_rx(g, 4, dongle) == 6);
+        ll_dev full[12] = { 0 };
+        for (int i = 0; i < 12; i++) { full[i].ch = 8; full[i].rx = i + 1; memcpy(full[i].master, dongle, 6); }
+        assert(ll_free_rx(full, 9, dongle) == 10 && ll_free_rx(full, 10, dongle) == 0);   // 10 bound: no more (the maker's limit)
+        memset(pl, 0xAA, 240); ll_bindpkt(pl, &g[2], dongle, 2, 8, 3);
+        assert(pl[0] == 0x12 && pl[1] == 0x10 && pl[2] == 3 && !memcmp(pl + 8, dongle, 6) && pl[14] == 2 && pl[15] == 8 && pl[16] == 3);
+        assert(pl[17] == 77 && !pl[18] && pl[19] == 99 && !pl[20]);   // its own duties, as they were
+        for (int i = 21; i < 240; i++) assert(!pl[i]);
+        memset(pl, 0xAA, 240); ll_savepkt(pl, dongle);
+        assert(pl[0] == 0x12 && pl[1] == 0x15 && !memcmp(pl + 8, dongle, 6) && pl[14] == 0xFF);
+        for (int i = 2; i < 8; i++) assert(pl[i] == 0xFF);
+        for (int i = 15; i < 240; i++) assert(!pl[i]);
+    }
     // model, sync, command number and effect from the record (the parser test's group: sync on, as 0x66 has 0x40)
     memcpy(p - REC + 20, (BYTE[]){ 0x81, 2, 3, 4, 0, 61 }, 6); (p - REC)[40] = 9;
     r[0] = 0x10; assert(ll_parse(r, sizeof(r), 1, d, 4, m, &rep) == 1);
