@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.106',
+    en: ['Lian Li wireless fans: a group that lost its pairing now says so on the Cooling page and has a “Pair to this receiver” button. haku pairs it to its dongle itself, no L-Connect needed.'],
+    ru: ['Беспроводные вентиляторы Lian Li: группа, у которой слетела привязка, теперь так и подписана на странице «Охлаждение», и рядом есть кнопка «Привязать к этому приёмнику». haku сам привязывает её к своему донглу, L-Connect не нужен.'],
+    fr: ['Ventilateurs sans fil Lian Li : un groupe qui a perdu son appairage l’indique maintenant sur la page Refroidissement, avec un bouton « Appairer à ce récepteur ». haku l’appaire lui-même à son dongle, sans L-Connect.'] },
   { v: '0.4.105',
     en: ['Lian Li wireless fans: the clock signal haku sends them every second no longer makes a group lose its pairing (it then showed “not answering” and spun at full speed). A group that already lost it needs pairing once more in L-Connect.'],
     ru: ['Беспроводные вентиляторы Lian Li: сигнал часов, который haku отправляет им каждую секунду, больше не сбивает привязку группы (она показывала «not answering» и крутилась на полной скорости). Группу, которая уже слетела, нужно один раз заново привязать в L-Connect.'],
