@@ -442,6 +442,9 @@ twice:  why_not(d, CAP_TWICE, "OpenRGB · this controller is in the list twice: 
     o->sh = sh;
     static const float DRIVE_RATE[] = { 0, 5, 4, 0 };
     d->rate = DRIVE_RATE[o->st.how];
+    // a graphics card on its own I2C bus is written through its driver (AMD ADL, NVIDIA NvAPI), and OpenRGB writes
+    // every zone at every frame (a Gigabyte Fusion 2 card: 8 writes): at 30/s that stutters games. 5/s at most.
+    if (c->type == 2 && !_strnicmp(c->location, "I2C:", 4) && (d->rate <= 0 || d->rate > 5)) d->rate = 5;
     d->cap = DRIVE_CAP[o->st.how];
     snprintf(d->info, sizeof(d->info), "OpenRGB · %s · %s · %s", cname, where, how);
     logf_("dev.%d (openrgb): '%s' · %s, mode %s (%s), %s", d->id, cname, where, c->md[o->st.use_idx].name,

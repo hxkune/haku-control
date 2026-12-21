@@ -153,12 +153,13 @@ ORGB_CTRL = [orgb_controller('Fake Keyboard', 5, 24, (4, 5)), orgb_controller('F
              orgb_controller('ASUS ROG STRIX B550-F GAMING', 0, 12, None),
              orgb_controller('Fake 60% Keyboard', 5, 61, None), orgb_controller('Fake 75% Keyboard', 5, 84, None),
              orgb_controller('Fake Full Keyboard', 5, 104, None)]
-if '--orgb-test' in sys.argv:   # 8: one steady colour only, 9: no mode haku can set, 10/11: same-named sticks, 12: ARGB headers
+if '--orgb-test' in sys.argv:   # 8: one steady colour only, 9: no mode haku can set, 10/11: same-named sticks, 12: ARGB headers, 13: a graphics card on I2C
     ORGB_CTRL += [orgb_controller('Test Static Only', 0, 6, None, [('Static', 2, 1), ('Breathing', 2, 1)]),
                   orgb_controller('Test No Mode', 1, 6, None, [('Rainbow', 0, 0)], active=0),
                   orgb_controller('Test Stick', 1, 6, None, loc='I2C: PIIX4, address 0x58'),
                   orgb_controller('Test Stick', 1, 6, None, loc='I2C: PIIX4, address 0x59'),
-                  orgb_controller('Test Board', 0, 0, None, zones=[('Header 1', 10, None, True), ('Header 2', 10, None, True)])]
+                  orgb_controller('Test Board', 0, 0, None, zones=[('Header 1', 10, None, True), ('Header 2', 10, None, True)]),
+                  orgb_controller('Test GPU', 2, 8, None, loc='I2C: AMD ADL, address 0x75')]
     sys.argv.remove('--orgb-test')
 ORGB_PORT = 6742
 for a in [a for a in sys.argv if a.startswith('--orgb-port=')]:

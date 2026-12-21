@@ -15,7 +15,7 @@
 #include <psapi.h>
 
 // ---- what the driver needs from the rest of haku: settings in memory, the log on screen
-static struct { char sec[16], key[32], val[256]; } kv[64];
+static struct { char sec[16], key[32], val[256]; } kv[256];
 static int nkv;
 const char *cfg_get(const char *section, const char *key, const char *def) {
     for (int i = 0; i < nkv; i++) if (!strcmp(kv[i].sec, section) && !strcmp(kv[i].key, key)) return kv[i].val;
@@ -24,7 +24,7 @@ const char *cfg_get(const char *section, const char *key, const char *def) {
 int cfg_set(const char *section, const char *key, const char *value) {
     int i = 0;
     while (i < nkv && (strcmp(kv[i].sec, section) || strcmp(kv[i].key, key))) i++;
-    if (i == nkv && nkv < 64) nkv++;
+    if (i == nkv) { if (nkv == 256) { printf("FAIL test settings full\n"); exit(1); } nkv++; }
     strcpy_s(kv[i].sec, sizeof(kv[i].sec), section); strcpy_s(kv[i].key, sizeof(kv[i].key), key);
     strcpy_s(kv[i].val, sizeof(kv[i].val), value);
     return 1;
@@ -191,7 +191,7 @@ int main(void) {
     unsigned count = 0;
     // the server is started just before (run-tests.cmd) and a slow CI runner may not be listening yet: up to 15 s
     for (int i = 0; i < 30 && (ctl = orgb_connect(HOST, &count)) == INVALID_SOCKET; i++) Sleep(500);
-    if (ctl == INVALID_SOCKET || count < 13) { printf("FAIL no fake server with --orgb-test on %s\n", HOST); return 1; }
+    if (ctl == INVALID_SOCKET || count < 14) { printf("FAIL no fake server with --orgb-test on %s\n", HOST); return 1; }
     for (unsigned i = 0; i < count; i++) { fault(i, 9002, i == 9 ? 0 : 1); counts(i); }   // as the server starts, at every run
 
     // Direct: the mode set once and read back, frames only, the same frame not sent again
@@ -342,6 +342,14 @@ int main(void) {
     CHECK(grew < (4u << 20), what);
     free(m);
     counts(1); counts(9);
+
+    // a graphics card on its I2C bus (through its driver): 5 frames/s at most; one on USB: as fast as it takes
+    d = dev(40, 13);
+    CHECK(drv_openrgb.open(d) && d->cap == CAP_EFFECTS && d->rate == 5, "graphics card on I2C: Direct, 5 frames/s at most");
+    done(d, LEAVE_RESTORE);
+    d = dev(41, 2);
+    CHECK(drv_openrgb.open(d) && d->rate == 0, "graphics card on USB: no limit of its own");
+    done(d, LEAVE_RESTORE);
 
     // the connection lost: the next frame says so even when nothing would be sent
     d = dev(9, 0);
