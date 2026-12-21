@@ -238,6 +238,9 @@ static void ll_bindpkt(BYTE *pl, const ll_dev *v, const BYTE *master, int rx, in
     ll_speed(pl, &t, master, slot, 0);
     for (int f = 0; f < 4; f++) pl[17 + f] = (BYTE)v->duty[f];
 }
+// a group that lost its pairing is paired back by itself (auto_bind): the first time at once, again only a minute
+// after the last ask (it failed, or it lost it again), 3 times a run at most
+static int ll_auto_due(int asked, DWORD since_ms) { return !asked || (asked < 3 && since_ms >= 60000); }
 static void ll_savepkt(BYTE *pl, const BYTE *master) {
     memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x15; memset(pl + 2, 0xFF, 6); memcpy(pl + 8, master, 6); pl[14] = 0xFF;
 }
@@ -345,6 +348,13 @@ static HANDLE rgb_ev;
 // a group being bound (ll_bind, from the window; one at a time): st 1 asked, 2 sent (tries rounds so far), 3 bound,
 // 4 not (why); rx: the receiver number it is given; at: when it was asked
 static struct { BYTE mac[6]; int st, rx, tries; const char *why; DWORD at; } B;
+static int bind_ask(const BYTE *m) {   // 0 when one is still going (25 s at most)
+    int ok;
+    EnterCriticalSection(&cs);
+    if ((ok = (B.st != 1 && B.st != 2) || GetTickCount() - B.at > 25000)) { memcpy(B.mac, m, 6); B.st = 1; B.rx = B.tries = 0; B.why = ""; B.at = GetTickCount(); }
+    LeaveCriticalSection(&cs);
+    return ok;
+}
 static int lit(const BYTE *mac) {   // under cs: the slot of a group haku lights, or -1
     for (int k = 0; k < LL_GROUPS; k++) if ((L[k].on || L[k].todo) && !memcmp(L[k].mac, mac, 6)) return k;
     return -1;
@@ -563,6 +573,38 @@ static void bind_step(const ll_dev *d, int n) {
     EnterCriticalSection(&cs); B.st = 4; B.why = why; LeaveCriticalSection(&cs);
 }
 
+// a group of haku's (its light device switched on, or a speed set for it) that lost its pairing (to no dongle, or to
+// this one with an address it cannot have) is paired back as the Pair button does, at each start and when it loses
+// it again (report 3fae97be02: a TL group lost again); [lianli] auto_pair = 0: only by the button. Another program
+// holding the dongle keeps the transmitter from opening, so nothing is sent then.
+static int ll_mine(const ll_dev *v) {
+    if (ll_want(v) > 0) return 1;
+    char host[24]; const BYTE *m = v->mac;
+    snprintf(host, sizeof(host), "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+    for (int id = 1; id <= 64; id++) {
+        char sec[16]; snprintf(sec, sizeof(sec), "dev.%d", id);
+        if (!_stricmp(cfg_get(sec, "kind", ""), "lianli") && !_stricmp(cfg_get(sec, "host", ""), host)) return strcmp(cfg_get(sec, "enabled", "1"), "0") != 0;
+    }
+    return 0;
+}
+static void auto_bind(const ll_dev *d, int n, const BYTE *master) {
+    static struct { BYTE mac[6]; int asked; DWORD at; } A[LL_GROUPS]; static int na;
+    EnterCriticalSection(&cs); int busy = B.st == 1 || B.st == 2; LeaveCriticalSection(&cs);
+    if (busy || !cfg_geti("lianli", "auto_pair", 1)) return;
+    for (int i = 0; i < n; i++) {
+        const ll_dev *v = &d[i];
+        if (!v->n || !ll_bindable(v, master) || !ll_mine(v)) continue;
+        int k = 0;
+        while (k < na && memcmp(A[k].mac, v->mac, 6)) k++;
+        if (k == na) { if (na == LL_GROUPS) continue; memcpy(A[na].mac, v->mac, 6); A[na].asked = 0; na++; }
+        DWORD now = GetTickCount();
+        if (!ll_auto_due(A[k].asked, now - A[k].at) || !bind_ask(v->mac)) continue;
+        A[k].asked++; A[k].at = now;
+        logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x lost its pairing: pairing it back by itself (%d of 3 this run)", v->mac[0], v->mac[1], v->mac[2], v->mac[3], v->mac[4], v->mac[5], A[k].asked);
+        return;   // one at a time
+    }
+}
+
 // the first replies of a run go to the log as they came, for receivers whose firmware answers otherwise, and then
 // (up to 40 more) each reply where a fan's rpm turns 0 or comes back
 static int dumps = 6, changes = 40, fail_e;
@@ -604,6 +646,7 @@ static int poll(WINUSB_INTERFACE_HANDLE w, int *pages) {
     LeaveCriticalSection(&cs);
     drive(d, n);
     bind_step(d, n);
+    auto_bind(d, n, m);
     auto_add(d, n, m);
     return 1;
 }
@@ -715,12 +758,8 @@ static int ll_mac(const char *s, BYTE *m) {
 }
 // the window's Pair button: a group to bind to this dongle (bind_step does it); 0 when one is still going (25 s at most)
 int ll_bind(const char *mac) {
-    BYTE m[6]; int ok;
-    if (!th || !ll_mac(mac, m)) return 0;
-    EnterCriticalSection(&cs);
-    if ((ok = (B.st != 1 && B.st != 2) || GetTickCount() - B.at > 25000)) { memcpy(B.mac, m, 6); B.st = 1; B.rx = B.tries = 0; B.why = ""; B.at = GetTickCount(); }
-    LeaveCriticalSection(&cs);
-    return ok;
+    BYTE m[6];
+    return th && ll_mac(mac, m) && bind_ask(m);
 }
 static const ll_dev *heard(const BYTE *mac) {   // under cs: the group as last read, bound to this dongle (any: none known yet)
     int any = !memcmp(S.master, (BYTE[6]){ 0 }, 6);
@@ -924,6 +963,7 @@ int main(void) {
         ll_dev full[12] = { 0 };
         for (int i = 0; i < 12; i++) { full[i].ch = 8; full[i].rx = i + 1; memcpy(full[i].master, dongle, 6); }
         assert(ll_free_rx(full, 9, dongle) == 10 && ll_free_rx(full, 10, dongle) == 0);   // 10 bound: no more (the maker's limit)
+        assert(ll_auto_due(0, 0) && !ll_auto_due(1, 59999) && ll_auto_due(1, 60000) && ll_auto_due(2, 90000) && !ll_auto_due(3, 600000));   // at once, a minute apart, 3 a run
         memset(pl, 0xAA, 240); ll_bindpkt(pl, &g[2], dongle, 2, 8, 3);
         assert(pl[0] == 0x12 && pl[1] == 0x10 && pl[2] == 3 && !memcmp(pl + 8, dongle, 6) && pl[14] == 2 && pl[15] == 8 && pl[16] == 3);
         assert(pl[17] == 77 && !pl[18] && pl[19] == 99 && !pl[20]);   // its own duties, as they were
