@@ -3,6 +3,13 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.107',
+    en: ['Lian Li wireless fans: a group that lost its pairing is now paired back by haku itself, at start and whenever it loses it again. The “Pair to this receiver” button stays for doing it by hand.',
+      'Graphics cards lit through OpenRGB on their own bus (most AMD and NVIDIA cards) now get at most 5 updates a second. More went through the card’s driver at every frame and could make games stutter.'],
+    ru: ['Беспроводные вентиляторы Lian Li: группу, у которой слетела привязка, haku теперь привязывает обратно сам — при запуске и каждый раз, когда привязка снова слетает. Кнопка «Привязать к этому приёмнику» осталась, чтобы сделать это вручную.',
+      'Видеокарты, которые подсвечиваются через OpenRGB по своей шине (большинство карт AMD и NVIDIA), теперь получают не больше 5 обновлений в секунду. Раньше каждый кадр шёл через драйвер видеокарты, и игры могли подтормаживать.'],
+    fr: ['Ventilateurs sans fil Lian Li : un groupe qui a perdu son appairage est maintenant réappairé par haku lui-même, au démarrage et chaque fois qu’il le perd à nouveau. Le bouton « Appairer à ce récepteur » reste pour le faire à la main.',
+      'Les cartes graphiques éclairées via OpenRGB sur leur propre bus (la plupart des cartes AMD et NVIDIA) reçoivent maintenant 5 mises à jour par seconde au plus. Chaque image passait par le pilote de la carte et pouvait faire saccader les jeux.'] },
   { v: '0.4.106',
     en: ['Lian Li wireless fans: a group that lost its pairing now says so on the Cooling page and has a “Pair to this receiver” button. haku pairs it to its dongle itself, no L-Connect needed.'],
     ru: ['Беспроводные вентиляторы Lian Li: группа, у которой слетела привязка, теперь так и подписана на странице «Охлаждение», и рядом есть кнопка «Привязать к этому приёмнику». haku сам привязывает её к своему донглу, L-Connect не нужен.'],
