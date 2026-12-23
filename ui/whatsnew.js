@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.108',
+    en: ['Lian Li wireless fans: haku now sends the “PC is here” signal and the speeds about twice a second. They could come slightly late, and a group could then speed up for a moment every 20 seconds or so. If a fan still speeds up by itself, haku writes it to the log, so a report shows it.'],
+    ru: ['Беспроводные вентиляторы Lian Li: сигнал «компьютер на связи» и скорость haku теперь отправляет примерно дважды в секунду. Раньше они могли чуть опаздывать, и группа могла ненадолго разгоняться примерно каждые 20 секунд. Если вентилятор всё же разгонится сам, haku запишет это в лог, и это будет видно в отчёте.'],
+    fr: ['Ventilateurs sans fil Lian Li : haku envoie maintenant le signal « le PC est là » et les vitesses environ deux fois par seconde. Ils pouvaient arriver un peu tard, et un groupe pouvait alors accélérer un instant toutes les 20 secondes environ. Si un ventilateur accélère encore tout seul, haku l’écrit dans le journal, et un rapport le montre.'] },
   { v: '0.4.107',
     en: ['Lian Li wireless fans: a group that lost its pairing is now paired back by haku itself, at start and whenever it loses it again. The “Pair to this receiver” button stays for doing it by hand.',
       'Graphics cards lit through OpenRGB on their own bus (most AMD and NVIDIA cards) now get at most 5 updates a second. More went through the card’s driver at every frame and could make games stutter.'],
