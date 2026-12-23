@@ -3,7 +3,7 @@
 // both on the inbox WinUSB driver. Once a second the receiver is asked which groups it hears, and answers with one
 // 42-byte record per device (address, channel, fan count, rpm and duty per fan, model, the effect it shows). Only while
 // some group has a speed set (fans/ll_<mac>, 30..100 %) or is lit by haku (a light device of kind lianli, drv_lianli
-// below) is the transmitter opened: then each second it carries the clock broadcast the fans take as a host being
+// below) is the transmitter opened: then at least each second it carries the clock broadcast the fans take as a host being
 // there, each such group's duty, and colours as uploads (a one-frame animation, tinyuz-compressed). With none of that
 // it stays closed and the fans run on their own, as before. Each group heard is added as a light device by itself,
 // as OpenRGB's controllers are ([lianli] auto = 0: not; [lianli] removed: the ones removed by hand, kept out). The
@@ -249,7 +249,19 @@ static void ll_savepkt(BYTE *pl, const BYTE *master) {
 // at 8, then the head (14..63) marked unset (0x14) in every one, then the tail of a 220-byte block (per-receiver
 // settings for fans with screens, left 0). Fans read their receiver number and channel from that head: with the
 // sensor block's head there (zeros and the date, as haku sent after the first one up to 0.4.104) a group latched a
-// wrong address and dropped off its dongle until rebound (report 99afc49108; lian-li-linux sends 0x14 there always)
+// wrong address and dropped off its dongle until rebound (report 99afc49108; lian-li-linux sends 0x14 there always).
+// It must not come later than each second: up to 0.4.107 it went a second after the last poll ended, 1.05-1.06 s
+// apart by the fans' own clocks, so about every 19 s one second went without it: the likely cause of a tester's TL x3
+// speeding up for a moment every 20 s or so (both reference projects name that symptom). Now a cycle is LL_CYCLE from start to start, and the clock and
+// the duties go out again once LL_BEAT old
+#define LL_CYCLE 900
+#define LL_BEAT 450
+static DWORD ll_wait(DWORD now, DWORD due, DWORD beat, int open) {   // ms to wait before the cycle's end; 0: the clock is due
+    DWORD left = due - now, old = now - beat;
+    return !open ? left : old >= LL_BEAT ? 0 : left < LL_BEAT - old ? left : LL_BEAT - old;
+}
+// a fan that sped up with its duty left alone for 10 s: the group ran on its own for a moment
+static int ll_surged(int was, int rpm, DWORD steady_ms) { return steady_ms >= 10000 && was > 0 && rpm > was + was / 4 + 100; }
 static void ll_beat(BYTE *pl, const BYTE *master) {
     memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x14; memcpy(pl + 8, master, 6); memset(pl + 14, 0x14, 50);
 }
@@ -333,8 +345,9 @@ static int rd(WINUSB_INTERFACE_HANDLE w, BYTE *b, int n, ULONG ms) {
     return GetLastError() == ERROR_SEM_TIMEOUT ? 0 : -1;
 }
 
-// the transmitter, open only while some group has a speed set
-static struct { HANDLE f; WINUSB_INTERFACE_HANDLE w; BYTE master[6]; int ch; DWORD tried; } T = { INVALID_HANDLE_VALUE };
+// the transmitter, open only while some group has a speed set; beat: when the clock last went out, gap: the longest
+// time between two of them since the last surge logged
+static struct { HANDLE f; WINUSB_INTERFACE_HANDLE w; BYTE master[6]; int ch; DWORD tried, beat, gap; } T = { INVALID_HANDLE_VALUE };
 static struct { BYTE pl[240]; int ch, rx; } sent[LL_GROUPS];   // what went out last tick, for the full-speed send when the receiver is lost
 static int nsent;
 // the groups haku lights (drv_lianli): colours from the devices worker, sent from this thread. todo after close: 1 an
@@ -382,6 +395,20 @@ static int tx_send(int ch, int rx, const BYTE *pl) {
     }
     return 1;
 }
+// the clock broadcast, and (keep_alive) once it is LL_BEAT old again, with the duties last sent
+static int clock_out(void) {
+    DWORD now = GetTickCount(); BYTE pl[240];
+    if (T.beat && now - T.beat > T.gap) T.gap = now - T.beat;
+    T.beat = now;
+    ll_beat(pl, T.master);
+    return tx_send(T.ch, 0xFF, pl);
+}
+static int keep_alive(void) {
+    if (GetTickCount() - T.beat < LL_BEAT) return 1;
+    if (!clock_out()) return 0;
+    for (int i = 0; i < nsent; i++) if (!tx_send(sent[i].ch, sent[i].rx, sent[i].pl)) return 0;
+    return 1;
+}
 // open the transmitter and ask it which dongle it is: 11 <channel> -> 11 <dongle> <status, above 1 when it is on that
 // channel> <firmware>. A failed open is tried again after 10 s
 static int tx_open(int ch) {
@@ -403,7 +430,7 @@ static int tx_open(int ch) {
         if (!WinUsb_WritePipe(T.w, 0x01, q, 64, &put, NULL) || put != 64) { tx_close("err", GetLastError()); return 0; }
         int got = rd(T.w, r, 64, 500);
         if (got >= 13 && r[0] == 0x11 && memcmp(r + 1, (BYTE[6]){ 0 }, 6) && (r[7] | r[8] | r[9] || r[10] > 1)) {
-            memcpy(T.master, r + 1, 6); T.ch = ch;
+            memcpy(T.master, r + 1, 6); T.ch = ch; T.beat = T.gap = 0;
             logf_("lianli: transmitter open, dongle %02x:%02x:%02x:%02x:%02x:%02x on channel %d, firmware %d.%d", r[1], r[2], r[3], r[4], r[5], r[6], ch, r[11], r[12]);
             tx_state("ok", 0);
             return 1;
@@ -421,7 +448,7 @@ static int ll_want(const ll_dev *v) {
 }
 
 // after each poll: nothing set closes the transmitter (the fans go back to their own speed); otherwise the clock
-// broadcast and each set group's duty, every second, as the firmware wants them repeated
+// broadcast and each set group's duty, every cycle, as the firmware wants them repeated
 static void lights(const ll_dev *d, int n, int check);
 static void drive(const ll_dev *d, int n) {
     int pct[LL_GROUPS], on[LL_GROUPS], any = 0;
@@ -433,8 +460,8 @@ static void drive(const ll_dev *d, int n) {
     int ch = 8;   // shortcut: the first set group's channel for the dongle's own; every receiver seen so far reports one channel
     for (int i = 0; i < n; i++) if ((pct[i] || on[i]) && d[i].ch >= 1 && d[i].ch <= 39) { ch = d[i].ch; break; }
     if (!T.w && !tx_open(ch)) return;
-    BYTE pl[240]; ll_beat(pl, T.master);
-    if (!tx_send(T.ch, 0xFF, pl)) return;
+    BYTE pl[240];
+    if (!clock_out()) return;
     int k = 0;
     for (int i = 0, slot = 0; i < n; i++) {
         if (memcmp(d[i].master, T.master, 6)) continue;
@@ -507,6 +534,7 @@ static void lights(const ll_dev *d, int n, int check) {
             logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x does not take the %s", d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5], loop ? "loop: frame by frame from now on" : "colours");
             if (loop) { EnterCriticalSection(&cs); L[k].noloop = 1; LeaveCriticalSection(&cs); continue; }
         }
+        if (!keep_alive()) return;   // a loop's upload takes over half a second; not in the middle of one
         for (int r = 0; r < 4; r++) { if (!tx_send(d[i].ch, d[i].rx, pl[0])) return; Sleep(20); }   // the header 4 times, as L-Connect does
         for (int f = 1; f < fr; f++) {
             if (loop) ll_pkt(pl[1], &d[i], T.master, P[k].z, P[k].zn, P[k].t, fx, f, fr);
@@ -616,6 +644,24 @@ static void dump(const BYTE *r, int len, int pages, int n) {
     logf_("lianli: asked %d page(s), %d bytes back, %d device(s) read: %s", pages, len, n, h);
 }
 
+// each reply: a set group's fan that sped up by itself goes to the log (20 a run), so a report shows whether it still does
+static void surges(const ll_dev *d, int n) {
+    static struct { BYTE mac[6]; int duty[4], rpm[4]; DWORD at; } R[LL_GROUPS]; static int nr, told;
+    DWORD now = GetTickCount();
+    for (int i = 0; i < n; i++) {
+        const ll_dev *v = &d[i]; int k = 0;
+        while (k < nr && memcmp(R[k].mac, v->mac, 6)) k++;
+        if (k == nr) { if (nr == LL_GROUPS) continue; memcpy(R[nr++].mac, v->mac, 6); }
+        if (!T.w || !ll_want(v) || memcmp(R[k].duty, v->duty, sizeof(v->duty))) { memcpy(R[k].duty, v->duty, sizeof(v->duty)); R[k].at = now; }
+        for (int f = 0; f < v->n; f++) if (told < 20 && ll_surged(R[k].rpm[f], v->rpm[f], now - R[k].at)) {
+            told++;
+            logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x fan %d sped up by itself, %d to %d rpm at duty %d (clock at most %lu ms apart)", v->mac[0], v->mac[1], v->mac[2], v->mac[3], v->mac[4], v->mac[5], f + 1, R[k].rpm[f], v->rpm[f], v->duty[f], T.gap);
+            T.gap = 0; break;
+        }
+        memcpy(R[k].rpm, v->rpm, sizeof(v->rpm));
+    }
+}
+
 // one poll: drop what is stale, ask, gather the reply until it pauses; the device count read decides the next page count
 static int poll(WINUSB_INTERFACE_HANDLE w, int *pages) {
     static BYTE r[26 * 512]; BYTE q[64] = { 0x10, (BYTE)*pages }, junk[512];
@@ -644,6 +690,7 @@ static int poll(WINUSB_INTERFACE_HANDLE w, int *pages) {
     if (strcmp(S.st, "ok") || S.n != n) logf_("lianli: %d group(s) heard, %d record(s) reported", n, rep);
     S.st = "ok"; S.err = 0; S.reported = rep; S.n = n; memcpy(S.master, m, 6); memcpy(S.d, d, sizeof(ll_dev) * n);
     LeaveCriticalSection(&cs);
+    surges(d, n);
     drive(d, n);
     bind_step(d, n);
     auto_bind(d, n, m);
@@ -663,16 +710,17 @@ static void lights_now(void) {
     EnterCriticalSection(&cs); n = S.n; memcpy(d, S.d, sizeof(ll_dev) * n); LeaveCriticalSection(&cs);
     lights(d, n, 0);
 }
-// the second between polls; colours that come meanwhile go out at once. 0: stopping
-static int tick(void) {
-    for (DWORD due = GetTickCount() + 1000, now; (int)(due - (now = GetTickCount())) > 0;) {
+// the rest of the cycle that began at `from`; colours that come meanwhile go out at once, the clock when due. 0: stopping
+static int tick(DWORD from) {
+    for (DWORD due = from + LL_CYCLE, now; (int)(due - (now = GetTickCount())) > 0;) {
         HANDLE h[2] = { stop_ev, rgb_ev };
-        DWORD w = WaitForMultipleObjects(2, h, FALSE, due - now);
+        DWORD ms = ll_wait(now, due, T.beat, T.w != NULL), w = WaitForMultipleObjects(2, h, FALSE, ms);
         if (w == WAIT_OBJECT_0) return 0;
-        if (w != WAIT_OBJECT_0 + 1) break;
-        lights_now();
+        if (w == WAIT_OBJECT_0 + 1) lights_now();
+        else if (w != WAIT_TIMEOUT) break;
+        if (T.w) keep_alive();
     }
-    return 1;
+    return WaitForSingleObject(stop_ev, 0) == WAIT_TIMEOUT;
 }
 
 static unsigned __stdcall ll_thread(void *arg) {
@@ -696,12 +744,13 @@ static unsigned __stdcall ll_thread(void *arg) {
             if (WinUsb_QueryPipe(w, 0, i, &pi)) pn += snprintf(pp + pn, sizeof(pp) - pn, " %02x:%s/%d", pi.PipeId, pi.PipeType == UsbdPipeTypeBulk ? "bulk" : pi.PipeType == UsbdPipeTypeInterrupt ? "int" : "other", pi.MaximumPacketSize);
         }
         logf_("lianli: receiver open, pipes%s", pn ? pp : " none");
-        int pages = 1, silent = 0, r;
+        int pages = 1, silent = 0, r; DWORD from;
         do {
+            from = GetTickCount();
             r = poll(w, &pages);
             if (r > 0) silent = 0;
-            else if (r < 0 || ++silent >= 5) { set_state("err", r < 0 ? fail_e : 0, r < 0 ? fail_at : "no reply read in 5 s"); drive_lost(); break; }   // gone, or no answer for 5 s: open again
-        } while (tick());
+            else if (r < 0 || ++silent >= 6) { set_state("err", r < 0 ? fail_e : 0, r < 0 ? fail_at : "no reply read in 5 s"); drive_lost(); break; }   // gone, or no answer for 5 s: open again
+        } while (tick(from));
         WinUsb_Free(w); CloseHandle(f);
         lights_now();   // what the light devices left on the way out (black on quit)
         if (T.w) tx_close("off", 0);   // stopping: the fans keep their duty until they miss the clock, then run on their own
@@ -943,6 +992,22 @@ int main(void) {
     // the clock broadcast: the head unset in every one (a receiver number or channel of 0 there loses a group)
     ll_dev a = { { 0 }, { 0 }, 8, 1 }; assert(ll_addr_ok(&a));
     a.rx = 254; assert(!ll_addr_ok(&a)); a.rx = 0; assert(!ll_addr_ok(&a)); a.rx = 13; a.ch = 0; assert(!ll_addr_ok(&a)); a.ch = 39; assert(ll_addr_ok(&a));
+    // the clock's pace: 200 cycles of a poll and upload taking 30 to 700 ms, on a virtual clock: never a second without it
+    {
+        DWORD now = 0xFFFFF000u, beat = now, worst = 0;   // over the tick count's wrap too
+        for (int c = 0; c < 200; c++) {
+            DWORD from = now, due = from + LL_CYCLE;
+            now += 30; if (now - beat > worst) worst = now - beat; beat = now;   // the poll, then drive's own
+            if (c % 7 == 0) now += 670;                                          // a loop's upload
+            while ((int)(due - now) > 0) {
+                DWORD ms = ll_wait(now, due, beat, 1); assert(ms <= due - now); now += ms;
+                if (now - beat >= LL_BEAT) { if (now - beat > worst) worst = now - beat; beat = now; }
+                else assert(ms);
+            }
+        }
+        assert(worst < 1000 && ll_wait(100, 1000, 0, 0) == 900);
+    }
+    assert(ll_surged(667, 1500, 10000) && !ll_surged(667, 1500, 9999) && !ll_surged(667, 740, 60000) && !ll_surged(0, 700, 60000));
     memset(pl, 0xAA, 240); ll_beat(pl, dongle);
     assert(pl[0] == 0x12 && pl[1] == 0x14 && !memcmp(pl + 8, dongle, 6));
     for (int i = 2; i < 8; i++) assert(!pl[i]);
