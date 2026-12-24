@@ -3,6 +3,10 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.109',
+    en: ['Discord status: haku can show “Playing Haku Control” in your Discord profile, with the effect, the number of lit devices and buttons to the download page and haku’s server. It is off until you turn it on: Settings → Integrations → Discord. It hides while a full-screen game runs and never names your devices.'],
+    ru: ['Статус в Discord: haku может показывать в вашем профиле «Играет в Haku Control» — эффект, число устройств с подсветкой, кнопки «Скачать» и «Discord-сервер». Пока вы сами не включите, статуса нет: Настройки → Интеграции → Discord. Во время полноэкранной игры он скрывается, названия устройств не показываются.'],
+    fr: ['Statut Discord : haku peut afficher « Joue à Haku Control » dans votre profil Discord, avec l’effet, le nombre d’appareils éclairés et des boutons vers le téléchargement et le serveur de haku. Désactivé tant que vous ne l’activez pas : Paramètres → Intégrations → Discord. Il se masque pendant un jeu en plein écran et ne nomme jamais vos appareils.'] },
   { v: '0.4.108',
     en: ['Lian Li wireless fans: haku now sends the “PC is here” signal and the speeds about twice a second. They could come slightly late, and a group could then speed up for a moment every 20 seconds or so. If a fan still speeds up by itself, haku writes it to the log, so a report shows it.'],
     ru: ['Беспроводные вентиляторы Lian Li: сигнал «компьютер на связи» и скорость haku теперь отправляет примерно дважды в секунду. Раньше они могли чуть опаздывать, и группа могла ненадолго разгоняться примерно каждые 20 секунд. Если вентилятор всё же разгонится сам, haku запишет это в лог, и это будет видно в отчёте.'],
