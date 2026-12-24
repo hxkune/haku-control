@@ -27,6 +27,7 @@ int main() {
     check(!remote_allowed("{\"cmd\":\"set\",\"s\":\"general\",\"k\":\"update_repo\",\"v\":\"x/y\"}"), "the update source refused");
     check(!remote_allowed("{\"cmd\":\"set\",\"s\":\"ui\",\"k\":\"devtools\",\"v\":\"1\"}"), "the developer tools refused");
     check(!remote_allowed("{\"cmd\":\"set\",\"s\":\"pro\",\"k\":\"key_ok\",\"v\":\"1\"}"), "the licence refused");
+    check(!remote_allowed("{\"cmd\":\"set\",\"s\":\"discord\",\"k\":\"on\",\"v\":\"1\"}"), "the Discord status refused");
     check(remote_allowed("{\"cmd\":\"set\",\"s\":\"general\",\"k\":\"brightness\",\"v\":\"0.5\"}"), "brightness is let through");
     check(!remote_allowed("{\"cmd\":\"quit\"}"), "quit still refused");
     check(!remote_allowed("{\"cmd\":\"backup_load\"}"), "restore still refused outside test builds");

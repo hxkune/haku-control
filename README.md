@@ -189,6 +189,11 @@ speed, brightness); *Import* on the presets tab adds it as a preset. The *Commun
 people published (popular or new, search, by effect): *Add* takes one, ♥ likes it, and *Publish* in a preset's
 *Share* window sends one for review. The site's side is described in `docs/community-api.md`.
 
+### Discord status
+
+*Settings → Integrations → Discord* shows "Playing Haku Control" in your Discord profile, with the effect and
+buttons to the download page and the Discord server. Off by default; it needs Discord's app on the same PC and hides while a full-screen game runs.
+
 ### Home Assistant (haku Pro)
 
 *Settings → Integrations → Home Assistant*: haku connects to the MQTT broker Home Assistant uses (usually its *Mosquitto broker*
@@ -295,6 +300,9 @@ purposes:
   on your network (it sees your internet address, as the Divoom app does); a Times Frame's list of dials comes from
   Divoom's cloud. The Times Frame's own screen background is fetched by the frame from this repository.
 - **Home Assistant:** off by default; when on, the light's state (on / off, brightness, effect, colour) and the profile names go to the MQTT broker you entered, on your network, with the user name and password you gave.
+- **Discord status:** off by default; when on (*Settings → Integrations → Discord*), haku gives the Discord app on your
+  PC the effect's name, the number of lit devices and since when haku runs. Discord shows them in your profile to
+  whoever may see your activity.
 - **Community presets:** the *Community* tab reads the list of published presets from hakune.blog. Adding, liking and
   publishing one send a random id made on first use (so each counts once per install; nothing about you or your PC)
   and, when publishing, the preset's look and the author name you typed. The site keeps hashes of these ids and IPs only.

@@ -456,6 +456,10 @@ void  mqtt_apply(void);               // start / connect again after [mqtt] chan
 void  mqtt_refresh(void);             // the profiles or the language changed: announce again
 void  mqtt_stop(void);
 int   mqtt_json(char *out, int cap);
+// "Playing Haku Control" in the user's Discord profile (discord.c), off by default
+void  discord_tick(const char *effect, int devs);   // main thread, every 3 s; effect NULL: the lights are off
+int   discord_state(void);            // 0 off, 1 waiting for Discord, 2 shown, 3 hidden while a full-screen app runs
+void  discord_stop(void);
 int   app_effect_now(void);           // the effect showing (index into g_effects)
 int   app_profiles_flush(void);       // the profile in use writes what changed in it to its file; 0: it could not
 void  backup_recover(void);           // at start, after cfg_load: finishes or takes back a restore cut off part way

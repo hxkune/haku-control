@@ -4207,6 +4207,17 @@
     } finally { S.walls = was; setCfg('wall', 'web', '1'); updateWalls(); }
   });
 
+  test('Discord status: off until switched on, and it says what Discord shows', () => {
+    const was = S.discord, st = () => $('#dc-state').textContent;
+    try {
+      updateDiscord(); ok(!$('#dc-on').checked && !st(), 'on by itself: ' + st());
+      const c = $('#dc-on'); c.checked = true; c.dispatchEvent(new Event('change'));
+      ok(sent.some(o => o.cmd === 'set' && o.s === 'discord' && o.k === 'on' && o.v === '1'), 'the switch sent nothing');
+      for (const [v, k] of [[0, 'dc.wait'], [1, 'dc.wait'], [2, 'dc.shown'], [3, 'dc.full']]) { S.discord = v; updateDiscord(); ok(st() === t(k) && st() !== k, 'state ' + v + ': ' + st()); }
+      c.checked = false; c.dispatchEvent(new Event('change')); ok(!st(), 'still says it is shown: ' + st());
+    } finally { S.discord = was; setCfg('discord', 'on', '0'); updateDiscord(); }
+  });
+
   const only =decodeURIComponent(location.hash.slice(1));   // ?mock&test#TRYX: only the tests whose name has it
   setCfg('general', 'ui_motion', '1'); applyMotion();   // the tests move whatever this Windows says about motion
   for (const [name, fn] of tests) {

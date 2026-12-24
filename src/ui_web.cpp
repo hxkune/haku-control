@@ -655,7 +655,7 @@ static bool remote_allowed(const std::string &js) {
     for (char c : s + k) if (!isalnum((unsigned char)c) && c != '.' && c != '_' && c != '-') return false;
     for (char &c : s) c = (char)tolower((unsigned char)c);
     for (char &c : k) c = (char)tolower((unsigned char)c);
-    return !s.empty() && !k.empty() && s != "remote" && s != "mqtt" && s != "fans" && s != "link" && s != "conflicts" && s != "pro" &&   // pro: the licence
+    return !s.empty() && !k.empty() && s != "remote" && s != "mqtt" && s != "discord" && s != "fans" && s != "link" && s != "conflicts" && s != "pro" &&   // pro: the licence
            !cfg_pc_only(s.c_str(), k.c_str()) &&
            !(!_strnicmp(s.c_str(), "dev.", 4) && !_strnicmp(k.c_str(), "media", 5));   // a file on this PC for the TRYX screen
 }

@@ -1137,6 +1137,22 @@ static void pc_own_count(int *n, int *own) {
     }
 }
 
+// for the Discord status: how many devices haku is lighting now
+static void discord_now(void) {
+    int n = have_ene && ene_count() > 0 && ram_on && !ram_own;
+    n += have_msi && gpu_on && !msi_own;
+    if (!pro_off) {
+        if (lights_on) for (int i = 0; i < lights_count(); i++) n += lights_is_online(i) != 0;
+        for (int k = 0; k < NANO_MAX; k++) n += nano_present(k) && nano_on[k];
+    }
+    for (int k = 0; k < ext_count(); k++) {
+        char nm[64]; int f = ext_slot_menu(k, nm, sizeof(nm));
+        n += f >= 0 && (f & 3) == 3 && !(f & (4 | 16 | 64)) && !((f & 32) && pro_off);
+    }
+    char fx[128]; WideCharToMultiByte(CP_UTF8, 0, effect_title(cur_effect), -1, fx, sizeof(fx), NULL, NULL);
+    discord_tick(cur_effect == effect_off_index() ? NULL : fx, n);
+}
+
 // 1: everything of the PC that haku could light has its own lighting
 int app_pc_own_now(void) { int n, own; pc_own_count(&n, &own); return n && own == n; }
 
@@ -1252,6 +1268,7 @@ static int status_body(char *out, int cap) {
     n += conflicts_json(out + n, cap - n);
     n = jcat(out, cap, n, ",\"mqtt\":");
     n += mqtt_json(out + n, cap - n);
+    n = jcat(out, cap, n, ",\"discord\":%d", discord_state());
     n = jcat(out, cap, n, ",\"remote\":");
     n += remote_json(out + n, cap - n);
     n = jcat(out, cap, n, ",\"update\":");
@@ -1872,7 +1889,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == AUTO_TIMER) {
             if (rules_tick(1)) SetTimer(h, RULES_TIMER, 200, NULL);
             if (!auto_paused() && !rules_holding()) auto_tick();   // a scenario in charge goes first; a program's profile waits
-            sched_tick(); conflicts_tick(); update_tip(); tray_refresh();
+            sched_tick(); conflicts_tick(); discord_now(); update_tip(); tray_refresh();
             if (pv.zones && !pv_active(&pv, GetTickCount())) pv_stop(NULL);   // its 45 s are up: logged now, not at the next change
         }
         if (wp == RULES_TIMER && !rules_tick(0)) KillTimer(h, RULES_TIMER);
@@ -2149,6 +2166,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     ext_stop();
     remote_stop();
     mqtt_stop();
+    discord_stop();
     voice_stop();
     update_stop();
     hotspot_watch_stop();

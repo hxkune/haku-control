@@ -7374,7 +7374,7 @@ function applyStatus(m) {
   if (effectChanged) { markEffect(); renderEffectSide(); } else updateFxState();
   if (bulbsChanged) buildBulbs(); else updateBulbs();
   if (sig !== devSig) { devSig = sig; buildDevices(); drawAll(); } else updateDevices();
-  updateNano(); updateChips(); updateOffTimer(); updateSettings(); updateWizard(); updateMood(); updateAi(); updateVoice(); updateWalls(); updateAccounts(); updatePro(); updateRef(); buildCatalog(); updateHa(); updateBackup(); updateFans(); fixedCheck(); updateNotes(); renderRules(); lcdStatus(); previewWake();
+  updateNano(); updateChips(); updateOffTimer(); updateSettings(); updateWizard(); updateMood(); updateAi(); updateVoice(); updateWalls(); updateAccounts(); updatePro(); updateRef(); buildCatalog(); updateHa(); updateDiscord(); updateBackup(); updateFans(); fixedCheck(); updateNotes(); renderRules(); lcdStatus(); previewWake();
   if (nanoLayoutChanged) drawAll();
   if (cmpShown() && !CMP.away && cmpStk() !== CMP.stk) cmpRender();   // Pro came or went with the constructor open
   cmpWake();

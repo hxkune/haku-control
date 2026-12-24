@@ -48,7 +48,7 @@ $h = $h -replace 'HAKU_VER_NUM\s+[\d,]+', "HAKU_VER_NUM   $n" -replace 'HAKU_VER
 [IO.File]::WriteAllText((Join-Path $root $verFile), $h)
 
 Invoke-Git add -- res/version.h ui/whatsnew.js
-Invoke-Git -c user.name=haku -c user.email=316277268+hxkune@users.noreply.github.com commit -q -m "Release $Version" -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+Invoke-Git -c user.name=haku -c user.email=316277268+hxkune@users.noreply.github.com commit -q -m "Release $Version" -m 'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>'
 Invoke-Git tag $tag
 Invoke-Git push -q origin main $tag
 Invoke-Git -C pro push -q origin main   # pro's main carries the tag's commit too, not only the tag

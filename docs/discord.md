@@ -1,6 +1,6 @@
 # Haku Control on Discord
 
-Server: [Haku | Setups](https://discord.gg/VduV69nm6).
+Server: [Haku | Setups](https://discord.gg/aEU2kUHVBv).
 
 Setup status: category, all six channels, the Haku Control role and the Haku Control
 News webhook have been created. English topics and forum guidelines are saved;

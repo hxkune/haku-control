@@ -98,6 +98,13 @@ function updateRemote() {
   $('#remote-fw').classList.toggle('hidden', !(R.on && R.fw_blocks));   // haku never removes a block rule itself: the button opens the firewall
 }
 
+// ---- the Discord status ([discord] on), its state from the core (discord.c)
+function updateDiscord() {
+  const on = cv('discord', 'on', '0') === '1';
+  $('#dc-on').checked = on;
+  $('#dc-state').textContent = on ? t(['dc.wait', 'dc.wait', 'dc.shown', 'dc.full'][S.discord || 0]) : '';
+}
+
 // their handlers: app.js calls this once its helpers are there
 function integrBind() {
   $('#orgb-check').addEventListener('click', () => { S.orgb = Object.assign({}, S.orgb, { state: 1 }); updateOrgb(); send({ cmd: 'orgb_check' }); });
@@ -108,6 +115,7 @@ function integrBind() {
   $('#ha-on').addEventListener('change', e => { setCfg('mqtt', 'on', e.target.checked ? '1' : '0'); updateHa(); });
   [['#ha-host', 'host'], ['#ha-port', 'port'], ['#ha-user', 'user'], ['#ha-pass', 'password']].forEach(([id, k]) =>
     $(id).addEventListener('change', e => setCfg('mqtt', k, e.target.value.trim())));
+  $('#dc-on').addEventListener('change', e => { setCfg('discord', 'on', e.target.checked ? '1' : '0'); updateDiscord(); });
   $('#remote-on').addEventListener('change', e => { setCfg('remote', 'enabled', e.target.checked ? 1 : 0); updateRemote(); });
   $('#remote-newpin').addEventListener('click', () => send({ cmd: 'remote_pin' }));
   $('#remote-forget').addEventListener('click', () => send({ cmd: 'remote_forget' }));

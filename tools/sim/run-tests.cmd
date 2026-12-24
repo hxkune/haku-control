@@ -46,6 +46,8 @@ call :one link     /DLINK_TEST src\link.c
 call :one lianli   /DLL_TEST src\lianli.c
 call :one sio      /DSIO_TEST src\sio.c
 call :one corsairlcd /DCORSAIR_LCD_TEST src\drv_corsairlcd.c
+rem the Discord status against a made-up Discord on a pipe of its own (the real one is not called)
+call :one discord  /DDISCORD_TEST src\discord.c shell32.lib
 rem the memory sticks' ENE controllers on a simulated SMBus (PawnIO is not loaded)
 call :one ene      /DENE_TEST src\dev_ene.c
 rem the Mystic Light board table and its per-LED packet (no HID device is opened)
