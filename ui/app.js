@@ -4435,7 +4435,7 @@ function buildDevices() {
     el.querySelector('.dev-fx')?.addEventListener('change', e => setCfg(sec, 'frame_fx', e.target.value));
     // the own picture: picked in the PC's file window (the core sets media and theme=-1), never typed in
     // a file is always cut to the screen's shape first: the builder opens on it (tryx_build sets media and theme=-1)
-    const pick = from => { txbOpen(d, from); $('#txb-file').click(); };
+    const pick = from => { txbOpen(d, from); $('#txb-src').click(); };
     el.querySelector('.dev-theme')?.addEventListener('change', e => {
       if (e.target.value !== '-1' || cv(sec, 'media', '')) return setCfg(sec, 'theme', e.target.value);
       e.target.value = cv(sec, 'theme', '0'); pick(e.target);
@@ -5115,11 +5115,29 @@ async function txbMake() {
   }
 }
 let TXB_REQ = 0;
-$('#txb-src').addEventListener('click', () => $('#txb-file').click());
-$('#txb-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) txbLoad(f); });
-$('#txb-pic').addEventListener('click', () => $('#txb-file2').click());
-$('#txb-file2').addEventListener('change', async e => {
-  const f = e.target.files[0], B = TXB; e.target.value = ''; if (!f) return;
+// a file from the PC, picked in haku's own window: WebView2 159 opens none for <input type="file"> in a program run as
+// admin (ui_web.cpp pick_file). Gives the File, or null: cancelled, not readable (said in the builder) or the builder closed
+const FILE_TYPES = { png: 'image/png', apng: 'image/apng', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', mp4: 'video/mp4', webm: 'video/webm' };
+let PICK = null, PICK_REQ = 0;
+async function txbPick(kind) {
+  const B = TXB; PICK?.done({});   // a window asked for before and never answered
+  const r = await new Promise(done => { PICK = { req: String(++PICK_REQ), done }; send({ cmd: 'file_pick', kind, req: PICK.req }); });
+  if (!B || TXB !== B) return null;
+  if (r.err) { $('#txb-msg').textContent = t(r.err === 'big' ? 'txb.huge' : 'txb.noread'); $('#txb-msg').classList.add('warn'); }
+  return r.file || null;
+}
+function filePicked(m, data) {
+  if (PICK?.req !== m.req) return;
+  const P = PICK; PICK = null;
+  P.done(data ? { file: new File([data], m.name, { type: FILE_TYPES[m.name.split('.').pop().toLowerCase()] || '' }) } : { err: m.err });
+}
+if (wv) wv.addEventListener('sharedbufferreceived', e => {
+  const b = e.getBuffer();
+  try { filePicked(e.additionalData, b); } finally { wv.releaseBuffer(b); }   // File keeps a copy
+});
+$('#txb-src').addEventListener('click', async () => { const f = await txbPick('media'); if (f) txbLoad(f); });
+$('#txb-pic').addEventListener('click', async () => {
+  const f = await txbPick('picture'), B = TXB; if (!f) return;
   try { const bmp = await createImageBitmap(f); if (TXB !== B) return bmp.close(); B.layers.push({ bmp, name: f.name, size: 30, x: .5, y: .5 }); B.sel = B.layers.length - 1; txbLayers(); }
   catch { $('#txb-msg').textContent = t('txb.bad'); }
 });
@@ -7387,6 +7405,7 @@ if (wv) wv.addEventListener('message', e => {
   else if (m.type === 'status') applyStatus(m);
   else if (m.type === 'vlevel') wavesLevel(m.l);
   else if (m.type === 'go') { if (m.to === 'settings') showTab('settings'); else helpOpen(''); }   // the tray's Settings or Help
+  else if (m.type === 'file_picked') filePicked(m);
   else if (m.type === 'tryx_built') { if (TXB?.wait?.req === m.req) TXB.wait.done(m); }
   else if (m.type === 'comp_done') cmpDone(m);
   else if (m.type === 'draft_done') draftDone(m);

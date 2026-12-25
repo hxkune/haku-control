@@ -29,6 +29,7 @@ int main() {
     check(!remote_allowed("{\"cmd\":\"set\",\"s\":\"pro\",\"k\":\"key_ok\",\"v\":\"1\"}"), "the licence refused");
     check(!remote_allowed("{\"cmd\":\"set\",\"s\":\"discord\",\"k\":\"on\",\"v\":\"1\"}"), "the Discord status refused");
     check(remote_allowed("{\"cmd\":\"set\",\"s\":\"general\",\"k\":\"brightness\",\"v\":\"0.5\"}"), "brightness is let through");
+    check(!remote_allowed("{\"cmd\":\"file_pick\",\"kind\":\"media\",\"req\":\"1\"}"), "this PC's file window refused");
     check(!remote_allowed("{\"cmd\":\"quit\"}"), "quit still refused");
     check(!remote_allowed("{\"cmd\":\"backup_load\"}"), "restore still refused outside test builds");
     printf(fails ? "remote_allowed: %d FAILED\n" : "remote_allowed: all ok\n", fails);

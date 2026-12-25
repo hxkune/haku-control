@@ -210,6 +210,36 @@ static void post_preset_done(const std::string &js, const char *op, int id, int 
     post(b);
 }
 
+// A file picked in haku's own file window and handed to the page: "" done or cancelled, else why not. WebView2 159
+// opens no window for <input type="file"> in a program run as admin, which haku is (WebView2Feedback #5848).
+// The file goes over in shared memory, so a long video does not pass as text.
+#define PICK_MAX (256ll << 20)
+static const char *pick_file(const std::string &req, bool pictures) {
+    wchar_t file[4096] = L"";
+    OPENFILENAMEW of = { sizeof(of) };
+    of.hwndOwner = wnd; of.lpstrFile = file; of.nMaxFile = 4096;
+    of.lpstrFilter = pictures ? L"*.png; *.jpg; *.gif; *.webp; *.bmp\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.apng;*.avif\0"
+                              : L"*.png; *.jpg; *.gif; *.webp; *.bmp; *.mp4; *.webm\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.apng;*.avif;*.mp4;*.webm\0";
+    of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&of)) return "";
+    ComPtr<ICoreWebView2Environment12> e12; ComPtr<ICoreWebView2_17> w17; ComPtr<ICoreWebView2SharedBuffer> sb;
+    if (!web || !env || FAILED(env.As(&e12)) || FAILED(web.As(&w17))) return "read";
+    HANDLE h = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return "read";
+    LARGE_INTEGER size = {}; BYTE *p = NULL; DWORD got = 0; const char *err = "read";
+    if (GetFileSizeEx(h, &size) && size.QuadPart > PICK_MAX) err = "big";
+    else if (size.QuadPart > 0 && SUCCEEDED(e12->CreateSharedBuffer((UINT64)size.QuadPart, &sb)) && SUCCEEDED(sb->get_Buffer(&p)) &&
+             ReadFile(h, p, (DWORD)size.QuadPart, &got, NULL) && got == (DWORD)size.QuadPart) {
+        const wchar_t *b = wcsrchr(file, L'\\');   // (a file's name has no quotes, backslashes or control characters)
+        std::wstring m = L"{\"type\":\"file_picked\",\"req\":\"" + widen(req.c_str()) + L"\",\"name\":\"" + (b ? b + 1 : L"") + L"\"}";
+        if (SUCCEEDED(w17->PostSharedBufferToScript(sb.Get(), COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY, m.c_str()))) err = NULL;
+    }
+    CloseHandle(h);
+    if (sb) sb->Close();   // the page keeps its own view until it lets go of it
+    if (err) logf_("ui: the picked file was not opened (%s, %lld bytes)", err, size.QuadPart);
+    return err;
+}
+
 static void on_message(const std::string &js) {
     std::string cmd = field(js, "cmd");
     if (cmd == "hello") { page_ready = true; send_state(); post_focus(GetForegroundWindow() == wnd); post_go(); }
@@ -403,6 +433,12 @@ static void on_message(const std::string &js) {
             app_set(sec.c_str(), "theme", "-1");
         }
         post_state();
+    }
+    else if (cmd == "file_pick") {   // the screen builder's picture or video; not in remote_allowed: this PC's files
+        std::string req = field(js, "req");
+        req.erase(std::remove_if(req.begin(), req.end(), [](char c) { return !isalnum((unsigned char)c); }), req.end());
+        const char *err = pick_file(req, field(js, "kind") == "picture");
+        if (err) post(("{\"type\":\"file_picked\",\"req\":\"" + req + "\",\"err\":\"" + err + "\"}").c_str());   // NULL: the file itself went
     }
     else if (cmd == "tryx_build") {   // the screen builder's result: a jpg or mp4 made on the page, kept as %APPDATA%\haku-control\tryx-<N>.<ext>;
         // for a Corsair LCD an hlcd pack (drv_corsairlcd.c), kept as corsairlcd-<N>.hlcd

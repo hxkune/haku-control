@@ -4,7 +4,8 @@
 Test build: [govee] server=http://127.0.0.1:8780 in %APPDATA%\\haku-control-dev\\settings.ini, API key "test-key".
 Two devices: an AI Sync Box 2 (screen sync) and a floor lamp. Every command is printed; more than 2 per second for
 one device gets 429, like the real service. --box-no-colour: the box offers no colour command;
---box-no-dream: it lists screen sync but refuses it (as the AI Sync Box Kit H6603 does).
+--box-no-dream: it lists screen sync but refuses it (as the AI Sync Box Kit H6603 does); --box-dream-500: the same with
+an error 500 (as the Gaming Wall Light H6063 does).
     python tools/sim/fake_govee_cloud.py
 """
 import json
@@ -71,6 +72,9 @@ class H(BaseHTTPRequestHandler):
         if c["instance"] == "dreamViewToggle" and "--box-no-dream" in __import__("sys").argv:   # AI Sync Box Kit H6603 lists it, then:
             print(time.strftime("%H:%M:%S"), p["sku"], c["instance"], "no DreamView", flush=True)
             return self.out(200, {"requestId": body["requestId"], "msg": "The device does not has DreamView", "code": 400})
+        if c["instance"] == "dreamViewToggle" and "--box-dream-500" in __import__("sys").argv:   # a Gaming Wall Light H6063 lists it, then:
+            print(time.strftime("%H:%M:%S"), p["sku"], c["instance"], "500", flush=True)
+            return self.out(500, {"code": 500, "message": "Internal server error: missing required data"})
         if not any(x["instance"] == c["instance"] for x in dev["capabilities"]):   # like the real service: HTTP 200, error inside
             print(time.strftime("%H:%M:%S"), p["sku"], c["instance"], "not supported", flush=True)
             return self.out(200, {"requestId": body["requestId"], "msg": "Unsupported capability", "code": 400})

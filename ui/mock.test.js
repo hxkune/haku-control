@@ -1281,6 +1281,26 @@
     STATE.ext.devs.pop(); delete STATE.cfg['dev.14']; await fanEmit();
   });
 
+  test('TRYX: Choose a file asks haku for its file window, never the browser; the file opens in the builder, cancel and errors are told apart', async () => {
+    await fresh();
+    STATE.ext.devs.push({ id: 14, kind: 'tryx', title: 'TRYX PANORAMA', name: 'TRYX PANORAMA', host: '18D1:2D04', sub: 0, leds: 1, per_led: 0, online: 1, enabled: 1, type: 'screen', info: 'TRYX PANORAMA · COM5 · USB' });
+    STATE.cfg['dev.14'] = { kind: 'tryx' }; await fanEmit();
+    ok(!document.querySelector('input[type=file]'), 'a browser file input is back: it opens nothing in a program run as admin');
+    const c = document.createElement('canvas'); c.width = 60; c.height = 30; c.getContext('2d').fillRect(0, 0, 60, 30);
+    const png = await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer(), msg = () => $('#txb-msg').textContent;
+    const asked = kind => { const a = sent.filter(o => o.cmd === 'file_pick'), o = a.at(-1); ok(a.length === 1 && o.kind === kind && o.req, 'asked: ' + JSON.stringify(a)); sent.length = 0; return o.req; };
+    sent.length = 0; $('#dev-st-14').closest('.card').querySelector('.dev-media').click();
+    let req = asked('media');
+    ok(!$('#txb').classList.contains('hidden'), 'the builder is not open');
+    emit({ type: 'file_picked', req, err: '' }); await wait(10); ok(!TXB.src && !msg(), 'cancelled: ' + msg());
+    for (const [err, k] of [['big', 'txb.huge'], ['read', 'txb.noread']]) { $('#txb-src').click(); emit({ type: 'file_picked', req: asked('media'), err }); await wait(10); ok(msg() === t(k) && msg() !== k && !TXB.src, err + ': ' + msg()); }
+    $('#txb-src').click(); req = asked('media');
+    mockFile({ type: 'file_picked', req: 'other', name: 'a.png' }, png); await wait(10); ok(!TXB.src, 'an answer to another request was taken');
+    mockFile({ type: 'file_picked', req, name: 'My photo.PNG' }, png); await until(() => TXB.src, 'the picture in the builder'); ok(TXB.src.w === 60 && TXB.src.h === 30 && !msg(), 'opened: ' + msg());
+    $('#txb-pic').click(); mockFile({ type: 'file_picked', req: asked('picture'), name: 'logo.png' }, png); await until(() => TXB.layers.length === 1, 'the picture on top'); ok(TXB.layers[0].name === 'logo.png', 'its name');
+    $('#txb-src').click(); req = asked('media'); txbClose(); mockFile({ type: 'file_picked', req, name: 'late.png' }, png); await wait(10); ok(!TXB && $('#txb').classList.contains('hidden'), 'a late file reopened the builder');
+  });
+
   test('TRYX: the screen builder makes a JPEG from a still with a text over it and hands it to the core', async () => {
     await fresh();
     STATE.ext.devs.push({ id: 14, kind: 'tryx', title: 'TRYX PANORAMA', name: 'TRYX PANORAMA', host: '18D1:2D04', sub: 0, leds: 1, per_led: 0, online: 1, enabled: 1, type: 'screen', info: 'TRYX PANORAMA · COM5 · USB' });

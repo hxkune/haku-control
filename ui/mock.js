@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Design preview without the core (open index.html?mock): fakes the WebView2 bridge with sample state and frames.
-const L = [];
+const L = [], LB = [];   // the page's listeners: messages, and files in shared memory
+window.mockFile = (m, data) => LB.forEach(f => f({ additionalData: m, getBuffer: () => data }));   // ui_web.cpp pick_file
 // index.html?mock#tri / #hex: Nanoleaf Light Panels triangles / Shapes hexagons instead of Blocks. Positions are in
 // Nanoleaf layout units (y up) and normalised the way dev_nanoleaf.c does it.
 function mockLayout(shape, pts) {   // a point's own shape (4th value) wins over shape
@@ -281,7 +282,8 @@ window.chrome = { webview: {
     if (o.cmd === 'profile_save' && !window.mockSaveFail) { let n = 1; while (C['profile.' + n] && C['profile.' + n].name) n++; C['profile.' + n] = { name: o.name }; G.profile = String(n); setTimeout(() => emit(STATE), 60); }
     if (o.cmd === 'profile_delete') { delete C['profile.' + o.id]; if (G.profile === o.id) G.profile = ''; setTimeout(() => emit(STATE), 60); }
   },
-  addEventListener(t, f) { L.push(f); },
+  addEventListener(t, f) { (t === 'message' ? L : LB).push(f); },
+  releaseBuffer() {},
 } };
 const LAY = LAYOUTS[location.hash.slice(1)], MULTI = location.hash === '#multi';
 const panels = (LAY || LAYOUTS.blocks).panels;
