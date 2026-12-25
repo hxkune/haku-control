@@ -3,6 +3,13 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.110',
+    en: ['TRYX and Corsair screens: the “Choose a file” button works again. After a recent update of Microsoft’s WebView2 it could do nothing when clicked; haku now opens its own file window.',
+      'Govee lights through the cloud: a light that lists screen sync but refuses it (the Gaming Wall Light H6063, for example) now gets haku’s colours instead of staying as it was.'],
+    ru: ['Экраны TRYX и Corsair: кнопка «Выбрать файл» снова работает. После недавнего обновления WebView2 от Microsoft она могла не реагировать на нажатие; теперь haku открывает своё окно выбора файла.',
+      'Лампы Govee через облако: лампа, которая заявляет синхронизацию с экраном, но отказывается её включать (например, настенная Gaming Wall Light H6063), теперь получает цвета от haku, а не остаётся как была.'],
+    fr: ['Écrans TRYX et Corsair : le bouton « Choisir un fichier » fonctionne à nouveau. Après une mise à jour récente de WebView2 de Microsoft, il pouvait ne rien faire ; haku ouvre maintenant sa propre fenêtre de fichiers.',
+      'Lampes Govee via le cloud : une lampe qui annonce la synchronisation avec l’écran mais la refuse (la Gaming Wall Light H6063, par exemple) reçoit maintenant les couleurs de haku au lieu de rester telle quelle.'] },
   { v: '0.4.109',
     en: ['Discord status: haku can show “Playing Haku Control” in your Discord profile, with the effect, the number of lit devices and buttons to the download page and haku’s server. It is off until you turn it on: Settings → Integrations → Discord. It hides while a full-screen game runs and never names your devices.'],
     ru: ['Статус в Discord: haku может показывать в вашем профиле «Играет в Haku Control» — эффект, число устройств с подсветкой, кнопки «Скачать» и «Discord-сервер». Пока вы сами не включите, статуса нет: Настройки → Интеграции → Discord. Во время полноэкранной игры он скрывается, названия устройств не показываются.'],
