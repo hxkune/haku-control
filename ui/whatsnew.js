@@ -3,6 +3,16 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.113',
+    en: ['A new opening animation, a second and a half long: a comet in your effect’s colours lights up the logo, and a wave of light opens the window. Any key or click skips it; it is turned off in Settings → Animations.',
+      'Easier on the eyes: switches are softly tinted instead of solid blocks, the coloured glow behind the page is weaker, outlines are quieter, and “offline” is amber everywhere.',
+      'Picking another effect or turning the lights on sends a soft ring in the effect’s colours out behind the cards.'],
+    ru: ['Новая заставка на полторы секунды: комета в цветах вашего эффекта зажигает логотип, и волна света открывает окно. Любая клавиша или щелчок её пропускает, отключается она в «Настройки → Анимации».',
+      'Глазам легче: переключатели слегка подкрашены, а не залиты целиком, цветное свечение за страницей слабее, рамки тише, «не в сети» везде янтарное.',
+      'При выборе другого эффекта и при включении света за карточками проходит мягкое кольцо в цветах эффекта.'],
+    fr: ['Une nouvelle animation d’ouverture d’une seconde et demie : une comète aux couleurs de votre effet allume le logo, puis une vague de lumière ouvre la fenêtre. Une touche ou un clic la passe ; elle se désactive dans Réglages → Animations.',
+      'Plus reposant pour les yeux : les interrupteurs sont légèrement teintés au lieu d’être pleins, la lueur colorée derrière la page est plus faible, les contours plus discrets, et « hors ligne » est ambre partout.',
+      'Choisir un autre effet ou allumer l’éclairage fait passer un anneau doux aux couleurs de l’effet derrière les cartes.'] },
   { v: '0.4.112',
     en: ['Home: a row of effects and presets. Point at one to see it on your devices in the window; a click turns it on.',
       'A calmer, simpler look: device tiles of one height, quieter buttons, the same tabs everywhere, a smaller logo. A small diamond marks a device with its own light; the way back to the common lighting is in its card.',
