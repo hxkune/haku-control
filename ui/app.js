@@ -136,13 +136,13 @@ function groupNew() {
 // ---- themes: [general] theme = dark (default) | grey | light, as html[data-theme]; the canvas takes the page's
 // colours for its frames, labels and tooltip (the hardware it draws stays dark, like the real thing).
 const THEMES = ['dark', 'grey', 'light'];
-const THEME = { ink: '255, 255, 255', hi: '#d8d8d8', mid: '#8a8a8a', lo: '#4e4e4e', tip: '#121212' };
+const THEME = { ink: '255, 255, 255', hi: '#d8d8d8', mid: '#8a8a8a', lo: '#4e4e4e', tip: '#121212', warn: '#f0b44a' };
 const inkA = a => `rgba(${THEME.ink}, ${a})`;
 function applyTheme() {
   const want = cv('general', 'theme', 'dark'), th = THEMES.includes(want) ? want : 'dark';   // a hidden theme of old versions: dark
   if (th === 'dark') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = th;
   const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
-  Object.assign(THEME, { ink: g('--ink'), hi: g('--text'), mid: g('--muted'), lo: g('--faint'), tip: g('--menu') });
+  Object.assign(THEME, { ink: g('--ink'), hi: g('--text'), mid: g('--muted'), lo: g('--faint'), tip: g('--menu'), warn: g('--warn') });
   $$('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === th));
 }
 
@@ -711,6 +711,7 @@ function fxFilter() {
 }
 const favs = () => cv('general', 'fav', '').split(',').filter(Boolean);
 function fxPick(id) {
+  if (id !== S.effect) lightWave(id);
   undoPush('', 'fx', S.effect); S.effect = id; setCfgLocal('general', 'preset', ''); send({ cmd: 'effect', id }); renderEffectSide(); markEffect();
 }
 function presetPick(P) {
@@ -3152,7 +3153,7 @@ function drawHero() {
     c.restore();
     // given back to its own lighting: what it shows is not haku's, said on the tile
     if (off || (it.k === 'ram' ? S.ram_own : it.k === 'gpu' ? S.msi_own : ext ? ext.own : 0)) {
-      c.font = `${10.5 * d}px ${WIDE}`; c.textAlign = 'center'; c.fillStyle = off && !setup ? '#d0605a' : THEME.mid;
+      c.font = `${10.5 * d}px ${WIDE}`; c.textAlign = 'center'; c.fillStyle = off && !setup ? THEME.warn : THEME.mid;
       let s = t(setup ? 'hero.setup' : off ? 'hero.offline' : 'hero.own');
       while (s.length > 1 && c.measureText(s).width > w - 16 * d) s = s.slice(0, -2) + '…';
       c.fillText(s, x + w / 2, y + h - 28 * d);
@@ -3783,6 +3784,15 @@ function ambient() {
     const v = c ? `rgba(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0}, ${a.toFixed(2)})` : 'rgba(0, 0, 0, 0)';
     if (AMB.last[i] !== v) { AMB.last[i] = v; el.style.setProperty('--amb' + i, v); }
   });
+}
+
+// a ring of the effect's colours running out behind the cards from what was clicked (style.css, .ambient u)
+function lightWave(id) {
+  if (stillMotion() || document.hidden) return;
+  const p = effPal(id).length ? effPal(id) : DEFAULT_PAL, r = (document.activeElement || document.body).getBoundingClientRect(), u = document.createElement('u');
+  u.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;--w0:${p[p.length >> 1]};--w1:${p[p.length - 1]}`;
+  $('#ambient').append(u);
+  u.animate({ transform: ['scale(.08)', 'scale(2)'], opacity: [0, .8, .5, 0] }, { duration: 1100, easing: 'cubic-bezier(.2, .6, .3, 1)' }).onfinish = () => u.remove();
 }
 
 // ------------------------------------------------------------------ PC / Nanoleaf / bulbs / settings
@@ -6729,7 +6739,7 @@ if (wv) wv.addEventListener('message', e => {
 });
 
 $('#bright').addEventListener('input', e => { undoPush('', 'br', S.brightness); $('#bright-val').textContent = e.target.value + '%'; send({ cmd: 'brightness', v: +e.target.value }); });
-$('#power').addEventListener('click', () => send({ cmd: 'power' }));
+$('#power').addEventListener('click', () => { if ($('#power').classList.contains('off')) lightWave(S.effect); send({ cmd: 'power' }); });
 // off in N minutes (the core keeps the time; the last minute fades out)
 function updateOffTimer() {
   const s = S.off_in || 0, sel = $('#off-sel');

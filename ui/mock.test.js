@@ -2379,6 +2379,19 @@
     } finally { body.classList.remove('idle'); motionBack(w); }
   });
 
+  test('picking another effect sends one ring of light out behind the cards; the same one again, or animations off, none', async () => {
+    const was = S.effect, m = cv('general', 'ui_motion', 'sys'), rings = () => $$('#ambient u').length, other = was === 'lava' ? 'flow' : 'lava';
+    const motion = v => { setCfg('general', 'ui_motion', v); applyMotion(); };
+    try {
+      $('#ambient u')?.remove();
+      motion('0'); fxPick(other); ok(!rings(), 'a ring with animations off');
+      fxPick(was); motion('1'); fxPick(was); ok(!rings(), 'a ring for the effect that was already on');
+      if (document.hidden) return;   // a hidden window draws none, see lightWave()
+      fxPick(other); ok(rings() === 1, rings() + ' rings for a new effect');
+      $('#ambient u').getAnimations().forEach(a => a.finish()); await until(() => !rings(), 'the ring to go');
+    } finally { motion('0'); fxPick(was); motion(m); }
+  });
+
   test('the intro: a key before it has loaded opens the page at once, the background ends it, stalled frames end it in bounded time', async () => {
     const open = async () => {
       const fr = document.createElement('iframe');

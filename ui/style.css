@@ -49,9 +49,9 @@ h3::before { content: none; margin-right: 9px; font-size: 10px; color: var(--mut
 }
 /* one soft glint across the wordmark: the rest a shade toward the background, a band at full passing once soon
    after the window opens, then every 16 s (a wide layer moved by transform; the mask keeps it in the letters). Still
-   in the background and with animations off. The colour the intro reads stays the logo's own */
+   in the background and with animations off */
 .brand .logo::after {
-  content: ""; position: absolute; inset: 0 auto 0 0; width: 300%; transition: opacity .5s ease .62s;
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 300%; transition: opacity .4s ease .45s;
   --dim: color-mix(in srgb, var(--bg) 18%, transparent); --dim2: color-mix(in srgb, var(--bg) 7%, transparent);
   background: linear-gradient(105deg, var(--dim) 34%, var(--dim2) 43%, transparent 50%, var(--dim2) 57%, var(--dim) 66%);
   transform: translateX(-66.667%);
@@ -532,7 +532,7 @@ canvas.live { width: 100%; display: block; border: 1px solid var(--line); backgr
 }
 .fan-tile { display: flex; flex-direction: column; min-width: 0; padding: 0; transition: border-color .15s; }
 .fan-tile:hover { --lc: var(--line3); border-color: var(--line3); }
-.fan-tile.on { --lc: var(--strong); border-color: var(--strong); }
+.fan-tile.on { --lc: var(--live, var(--strong)); border-color: var(--live, var(--strong)); }
 .fan-gh { display: flex; align-items: stretch; min-width: 0; }
 .fan-hd { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; flex: 1; width: 100%; min-width: 0; padding: 13px 16px; background: none; border: 0; font: inherit; color: var(--text); text-align: left; cursor: pointer; position: relative; }
 .fan-hd > .fanic { position: absolute; top: 11px; right: 12px; width: 40px; height: 40px; }
@@ -618,7 +618,7 @@ body.calm .fl-bar b { transition: none; }
 .fan-hist { display: block; width: 100%; height: 110px; margin-top: 8px; cursor: crosshair; }
 .fs-hl { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
 .fs-hl button { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; background: none; border: 1px solid var(--line); border-radius: 999px; font: 11.5px var(--font); color: var(--faint); cursor: pointer; }
-.fs-hl button.on { color: var(--text); border-color: var(--line3); }
+.fs-hl button.on { color: var(--text); border-color: var(--line2); }
 .fs-hl button:focus-visible { outline: 2px solid var(--line3); outline-offset: 1px; }
 .fs-hl i { width: 16px; height: 0; border-top: 2px solid var(--text); }
 .fs-hl .k-w { border-top-style: dashed; }
@@ -716,7 +716,7 @@ body.no-net #accounts, body.no-net #phone-card { display: none !important; }
 .pro-chip:hover { color: var(--text); }
 .pro-chip.off { color: var(--strong); border-color: var(--strong); }
 .pro-badge { font-size: 11px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); }
-.pro-badge.on { border-color: var(--strong); color: var(--strong); }
+.pro-badge.on { border-color: var(--line3); color: var(--text); }
 .pro-state { margin-top: 8px; font-size: 13.5px; }
 .pro-plans { list-style: none; margin: 14px 0 0; padding: 0; font-size: 13px; }
 .pro-plans li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
@@ -990,7 +990,7 @@ body.no-anim .side, body.no-anim .side-toggle, body.no-anim .side-toggle .chev, 
 .addr-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .addr { font: 12px var(--mono); color: var(--muted); background: none; border: 1px solid var(--line2); padding: 5px 9px; cursor: pointer; user-select: text; }
 .addr:hover { color: var(--text); }
-.addr.on { color: var(--text); border-color: var(--text); }
+.addr.on { color: var(--text); border-color: var(--line3); }
 .remote .pc-only { display: none !important; }
 .remote-offline { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 60; padding: 8px 16px;
   background: var(--strong); color: var(--on-strong); font-size: 12.5px; font-weight: 600; }
@@ -1009,7 +1009,7 @@ body.no-anim .side, body.no-anim .side-toggle, body.no-anim .side-toggle .chev, 
 @property --amb3 { syntax: '<color>'; inherits: true; initial-value: transparent; }
 @property --lc { syntax: '<color>'; inherits: false; initial-value: transparent; }
 
-.ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+.ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: .7;
   transition: --amb0 1.4s ease, --amb1 1.4s ease, --amb2 1.4s ease, --amb3 1.4s ease; }
 /* Each pool floats on its own: the outer element swings left-right, the inner one up-down, with periods that
    never line up, so the path is an endless smooth loop (a Lissajous curve) and no two pools move together. */
@@ -1024,6 +1024,9 @@ body.no-anim .side, body.no-anim .side-toggle, body.no-anim .side-toggle .chev, 
   animation: amb-y var(--ty) ease-in-out infinite alternate; animation-delay: calc(var(--ty) * -.61);
   will-change: transform;
 }
+/* a new effect, or the lights coming on: one soft ring in its colours runs out from the click, behind the cards (app.js, lightWave) */
+.ambient u { position: absolute; width: 120vmax; height: 120vmax; margin: -60vmax; opacity: 0;
+  background: radial-gradient(closest-side, transparent 35%, color-mix(in srgb, var(--w0) 40%, transparent) 68%, color-mix(in srgb, var(--w1) 60%, transparent) 84%, transparent); }
 @keyframes amb-x { from { transform: translateX(calc(var(--ax) * -1)); } to { transform: translateX(var(--ax)); } }
 @keyframes amb-y { from { transform: translateY(calc(var(--ay) * -1)) scale(.94); } to { transform: translateY(var(--ay)) scale(1.06); } }
 .ambient .p0 { --c: var(--amb0); --x: 28%; --y: 6%;   --w: 72vmax; --h: 52vmax; --ax: 8vmax; --ay: 6vmax; --tx: 23s; --ty: 17s; }
@@ -1415,9 +1418,9 @@ header .prof-err { left: auto; right: 0; }
 #ai-card .btn-row { margin-top: 12px; }
 #ai-card .btn-row .btn { margin-top: 0; }
 #ai-status.bad, #walls-status.bad { color: #ff8a8a; }
-#walls-card .btn-row { margin-top: 12px; }
+#walls-card .btn-row { margin: 14px 0 6px; }
 #walls-card .btn-row .btn { margin-top: 0; }
-#walls-card .set-row .btn-row { margin-top: 0; flex-wrap: nowrap; }
+#walls-card .set-row .btn-row { margin: 0; flex-wrap: nowrap; }
 /* the wallpapers found: 16:9 thumbnails, the one on the desktop outlined */
 .walls-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 12px; }
 .walls-grid:empty { display: none; }
@@ -1452,83 +1455,17 @@ nav #notes-n:not(:empty) { --cut: 5px; --lc: color-mix(in srgb, var(--live, var(
 .notes-list p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .notes-list .btn-row { margin-top: 10px; }
 
-/* ---- the theme switch wraps under its name in a narrow window */
-.set-row:has(> .theme-ctl) { flex-wrap: wrap; row-gap: 10px; }
-.theme-ctl { display: flex; justify-content: flex-end; flex: 1 1 auto; min-width: 0; }
-.theme-ctl .seg { margin-top: 0; flex: 1 1 auto; flex-wrap: wrap; min-width: 0; border-radius: 18px; }
-.theme-ctl .seg button { flex: 1 1 auto; }
 
-/* the intro (intro.js): the window stays dark until it plays, then the page comes in under the logo flying into
-   the sidebar (its own logo is hidden until then) */
+/* the intro (intro.js): the window stays empty until it plays, then a wave of light uncovers the page while the logo
+   goes to its place in the sidebar (the sidebar's own is hidden until then) */
 .intro-ov { display: none; position: fixed; inset: 0; z-index: 10000; cursor: pointer; }
-html.intro .intro-ov { display: block; background: #050506; }
+html.intro .intro-ov { display: block; background: var(--bg); }
 .intro-ov.run { display: block; background: none; }
-.intro-ov .bg { position: absolute; inset: 0; background: radial-gradient(circle at 50% 48%, #0d0d10 0%, #060607 55%, #020203 100%); }
+.intro-ov .bg { position: absolute; inset: 0; background: var(--bg); }
 .intro-ov canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-/* grey: graphite; light: paper, the film's light turned to ink (inverted, hues kept) */
-.intro-ov[data-th="grey"] .bg { background: radial-gradient(circle at 50% 48%, #303137 0%, #212226 55%, #141417 100%); }
-.intro-ov[data-th="light"] .bg { background: #efefed; }
-.intro-ov[data-th="light"] canvas { filter: invert(1) hue-rotate(180deg); }
 body:has(> .intro-ov.run) .brand .logo { visibility: hidden; }
-/* the page coming in, one thing after another: the menu from the left, button by button, then the bottom of the
-   sidebar; the title, then the tab's blocks rising, the effect tiles last; the word under the logo once it lands */
-html.intro .side nav button, html.intro .side-foot > *, html.intro main > header > *, html.intro main > .tab.active > *,
-html.intro .fx-grid > .fx, html.intro .brand .word { opacity: 0; }
-html.intro-out .side nav button, html.intro-out .side-foot > * { animation: intro-x .6s cubic-bezier(.2, .8, .2, 1) var(--d, .66s) backwards; }
-html.intro-out main > header > *, html.intro-out main > .tab.active > * { animation: intro-y .7s cubic-bezier(.2, .8, .2, 1) var(--d, 0s) backwards; }
-html.intro-out .fx-grid > .fx { animation: intro-tile .55s cubic-bezier(.2, .8, .2, 1) var(--d, .95s) backwards; }
-html.intro-out .brand .word { animation: intro-fade .5s ease .62s backwards; }
-@keyframes intro-x { from { opacity: 0; transform: translateX(-18px); } }
-@keyframes intro-y { from { opacity: 0; transform: translateY(18px); } }
-@keyframes intro-tile { from { opacity: 0; transform: translateY(14px) scale(.96); } }
-@keyframes intro-fade { from { opacity: 0; } }
-html.intro-out .side nav button:nth-child(1) { --d: 0.10s; }
-html.intro-out .side nav button:nth-child(2) { --d: 0.14s; }
-html.intro-out .side nav button:nth-child(3) { --d: 0.18s; }
-html.intro-out .side nav button:nth-child(4) { --d: 0.22s; }
-html.intro-out .side nav button:nth-child(5) { --d: 0.26s; }
-html.intro-out .side nav button:nth-child(6) { --d: 0.30s; }
-html.intro-out .side nav button:nth-child(7) { --d: 0.34s; }
-html.intro-out .side nav button:nth-child(8) { --d: 0.38s; }
-html.intro-out .side nav button:nth-child(9) { --d: 0.42s; }
-html.intro-out .side nav button:nth-child(10) { --d: 0.46s; }
-html.intro-out .side nav button:nth-child(11) { --d: 0.50s; }
-html.intro-out .side nav button:nth-child(12) { --d: 0.54s; }
-html.intro-out .side nav button:nth-child(13) { --d: 0.58s; }
-html.intro-out .side nav button:nth-child(14) { --d: 0.62s; }
-html.intro-out .side-foot > :nth-child(1) { --d: 0.55s; }
-html.intro-out .side-foot > :nth-child(2) { --d: 0.60s; }
-html.intro-out .side-foot > :nth-child(3) { --d: 0.65s; }
-html.intro-out .side-foot > :nth-child(4) { --d: 0.70s; }
-html.intro-out .side-foot > :nth-child(5) { --d: 0.75s; }
-html.intro-out main > header > :nth-child(1) { --d: 0.08s; }
-html.intro-out main > header > :nth-child(2) { --d: 0.18s; }
-html.intro-out main > .tab.active > :nth-child(1) { --d: 0.20s; }
-html.intro-out main > .tab.active > :nth-child(2) { --d: 0.28s; }
-html.intro-out main > .tab.active > :nth-child(3) { --d: 0.36s; }
-html.intro-out main > .tab.active > :nth-child(4) { --d: 0.44s; }
-html.intro-out main > .tab.active > :nth-child(5) { --d: 0.52s; }
-html.intro-out main > .tab.active > :nth-child(6) { --d: 0.60s; }
-html.intro-out .fx-grid > .fx:nth-child(1) { --d: 0.38s; }
-html.intro-out .fx-grid > .fx:nth-child(2) { --d: 0.41s; }
-html.intro-out .fx-grid > .fx:nth-child(3) { --d: 0.44s; }
-html.intro-out .fx-grid > .fx:nth-child(4) { --d: 0.47s; }
-html.intro-out .fx-grid > .fx:nth-child(5) { --d: 0.50s; }
-html.intro-out .fx-grid > .fx:nth-child(6) { --d: 0.53s; }
-html.intro-out .fx-grid > .fx:nth-child(7) { --d: 0.56s; }
-html.intro-out .fx-grid > .fx:nth-child(8) { --d: 0.59s; }
-html.intro-out .fx-grid > .fx:nth-child(9) { --d: 0.62s; }
-html.intro-out .fx-grid > .fx:nth-child(10) { --d: 0.65s; }
-html.intro-out .fx-grid > .fx:nth-child(11) { --d: 0.68s; }
-html.intro-out .fx-grid > .fx:nth-child(12) { --d: 0.71s; }
-html.intro-out .fx-grid > .fx:nth-child(13) { --d: 0.74s; }
-html.intro-out .fx-grid > .fx:nth-child(14) { --d: 0.77s; }
-html.intro-out .fx-grid > .fx:nth-child(15) { --d: 0.80s; }
-html.intro-out .fx-grid > .fx:nth-child(16) { --d: 0.83s; }
-html.intro-out .fx-grid > .fx:nth-child(17) { --d: 0.86s; }
-html.intro-out .fx-grid > .fx:nth-child(18) { --d: 0.89s; }
-html.intro-out .fx-grid > .fx:nth-child(19) { --d: 0.92s; }
-html.intro-out .fx-grid > .fx:nth-child(20) { --d: 0.95s; }
+html.intro-out main > .tab.active > * { animation: intro-in .6s cubic-bezier(.2, .8, .2, 1) backwards; }
+@keyframes intro-in { from { transform: translateY(22px) scale(.985); } }
 /* the preview's menu: one line per device, scrolling when there are many */
 .hero-checks { display: flex; flex-direction: column; gap: 2px; max-height: min(46vh, 380px); overflow-y: auto; margin-right: -6px; padding-right: 6px; }
 
@@ -1654,7 +1591,7 @@ body.calm .btn:hover { transform: none; }
 .chip .dot.on { display: none; }
 .chip.has-off b { color: var(--text); }
 .head-r .chip { height: 36px; padding: 0 14px; background-color: rgba(var(--ink), .06); }
-.chip.has-off .dot { border-color: #ff5c6c; background: #ff5c6c; }
+.chip.has-off .dot { border-color: var(--warn); background: var(--warn); }
 /* switches: faceted like the buttons, the knob is a diamond */
 .switch { width: 42px; }
 .switch span { --cut: 6px; --lc: var(--line3);
@@ -1665,8 +1602,8 @@ body.calm .btn:hover { transform: none; }
 .switch span::after { left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 0; background: var(--muted);
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .switch:hover span { --lc: var(--strong); }
-.switch input:checked + span { --lc: transparent; background-color: var(--live, var(--chrome)); box-shadow: none; }
-.switch input:checked + span::after { transform: translateX(20px); background: var(--bg); }
+.switch input:checked + span { --lc: color-mix(in srgb, var(--live, var(--strong)) 60%, transparent); background-color: color-mix(in srgb, var(--live, var(--strong)) 20%, transparent); }
+.switch input:checked + span::after { transform: translateX(20px); background: color-mix(in srgb, var(--live, var(--strong)) 80%, var(--strong)); }
 /* small markers are diamonds, not squares: status dots, the "running" mark on tabs, checkboxes */
 .dot, .fx-tabs button.lit:not(.on)::after { transform: rotate(45deg); border-radius: 0; }
 .check span { --lc: transparent; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: var(--line3); border: 0; position: relative; }
