@@ -20,7 +20,7 @@ if not exist "%T%" mkdir "%T%"
 set "CF=/nologo /utf-8 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE /Fo:%T%\ /Isrc"
 
 call :one xfade    tools\sim\xfade_test.c
-call :one preview  tools\sim\preview_test.c
+call :one testlight tools\sim\testlight_test.c
 call :one tryx     tools\sim\tryx_test.c
 call :one effects  /O2 tools\sim\effects_test.c
 rem the window's previews (ui\fxpreview.js) against the engine just built: a fresh dump each run, under a new name
@@ -62,8 +62,6 @@ rem "Invite friends" (the paid build only) against a scripted site: nothing leav
 if exist pro\referral.c call :one referral /DREF_TEST pro\referral.c src\netutil.c ws2_32.lib winhttp.lib bcrypt.lib wintrust.lib crypt32.lib advapi32.lib
 rem Pro without keys (the paid build only): sign-in by e-mail, Stripe checkout, old keys moved, against a scripted site
 if exist pro\license.c call :one license /DLIC_TEST pro\license.c src\netutil.c ws2_32.lib winhttp.lib bcrypt.lib wintrust.lib crypt32.lib advapi32.lib shell32.lib ole32.lib
-rem voice control (the paid build only): the phrase finder, "Haku" at the start and the checks on the model answer, on made-up input
-if exist pro\voice.c call :one voice /DVOICE_TEST pro\voice.c src\netutil.c ws2_32.lib winhttp.lib bcrypt.lib wintrust.lib crypt32.lib advapi32.lib
 rem the phone page's server (the paid build only): one deadline per request, Content-Length, cut-short bodies; then the server on 127.0.0.1
 if exist pro\remote.c call :one remotehttp /DREMOTE_TEST pro\remote.c src\netutil.c src\firewall.c ws2_32.lib winhttp.lib bcrypt.lib wintrust.lib crypt32.lib advapi32.lib
 rem scenarios (the paid build only) against a scripted PC: no program, window or profile of this PC is touched

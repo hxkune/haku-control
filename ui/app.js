@@ -15,7 +15,7 @@ const fxName = id => t('fx.' + id);
 const stripName = () => cv('layout', 'strip_name', '') || t('pc.block');
 // the pages, in one list; the old ones (PC, Nanoleaf, AiDot, a brand's own tab) open the catalogue filtered (see route)
 const PAGES = ['home', 'effects', 'devices', 'fans', 'walls', 'help', 'settings'];
-const HOTKEYS = ['next', 'prev', 'off', 'brighter', 'dimmer', 'profile', 'voice', 'voicewake'];   // voice*: shown with haku Pro's voice control only
+const HOTKEYS = ['next', 'prev', 'off', 'brighter', 'dimmer', 'profile'];
 const PRESETS = ['#FF0000', '#FF5A00', '#FFA000', '#FFE000', '#9DFF00', '#00FF6A', '#00FFD5', '#00C8FF',
   '#0068FF', '#2B2BFF', '#7A3CFF', '#B400FF', '#FF00D4', '#FF2D95', '#FFB070', '#FFFFFF'];
 const DEFAULT_PAL = ['#00C8FF', '#7A3CFF', '#FF2D95'];
@@ -135,419 +135,30 @@ function groupNew() {
 
 // ---- themes: [general] theme = dark (default) | grey | light, as html[data-theme]; the canvas takes the page's
 // colours for its frames, labels and tooltip (the hardware it draws stays dark, like the real thing).
-// Hidden themes are opened with a code typed next to the switch ([general] unlocked = their names); the codes
-// are kept as hashes so the source does not give them away.
 const THEMES = ['dark', 'grey', 'light'];
-const CODES = { '9kr8dk': 'verity', '1se99dm': 'bubblegum', '4eco40': 'kyoka', '1v4fx1y': 'akapzz' };
 const THEME = { ink: '255, 255, 255', hi: '#d8d8d8', mid: '#8a8a8a', lo: '#4e4e4e', tip: '#121212' };
 const inkA = a => `rgba(${THEME.ink}, ${a})`;
-const unlocked = () => cv('general', 'unlocked', '').split(',').filter(v => Object.values(CODES).includes(v));
-function codeHash(s) {
-  let h = 5381;
-  for (const c of s) h = (h * 33 + c.charCodeAt(0)) >>> 0;
-  return h.toString(36);
-}
 function applyTheme() {
-  const open = THEMES.concat(unlocked()), want = cv('general', 'theme', 'dark');
-  const th = open.includes(want) ? want : 'dark';
-  $$('#theme button').forEach(b => b.classList.toggle('hidden', !open.includes(b.dataset.v)));
-  $('#code-in').placeholder = t('code.ph');
+  const want = cv('general', 'theme', 'dark'), th = THEMES.includes(want) ? want : 'dark';   // a hidden theme of old versions: dark
   if (th === 'dark') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = th;
   const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
   Object.assign(THEME, { ink: g('--ink'), hi: g('--text'), mid: g('--muted'), lo: g('--faint'), tip: g('--menu') });
   $$('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === th));
-  if (th === 'kyoka' && !kyTimer) kyTimer = setTimeout(kyWrite, 0); else if (th !== 'kyoka') { clearTimeout(kyTimer); kyTimer = 0; $$('.ky-fly').forEach(f => f.remove()); }
-  setTimeout(skyRun);   // (declared further down)
 }
 
-// verity (the hidden smiley theme) says something in game-chat style now and then: first a hello, later every few
-// minutes a line, friendly at first and less so the longer it stays
-const VERITY = {
-  en: ["hi! i'm Verity :)", "it's going to rain soon", 'there are diamonds 11 blocks below you', 'your lights look nice today :)',
-    'i like it when the lights are on', "don't turn off the lights :)", 'i know which room you are in',
-    'why did you close the window yesterday?', "i'm always here", 'look behind you :)'],
-  ru: ['привет! я Верити :)', 'скоро пойдёт дождь', 'в 11 блоках под тобой алмазы', 'красивая сегодня подсветка :)',
-    'мне нравится, когда свет включён', 'не выключай свет :)', 'я знаю, в какой ты комнате',
-    'почему вчера окно было закрыто?', 'я всегда здесь', 'обернись :)'],
-  fr: ["salut ! moi c'est Verity :)", 'il va bientôt pleuvoir', 'il y a des diamants 11 blocs sous toi', 'tes lumières sont jolies aujourd\'hui :)',
-    "j'aime quand les lumières sont allumées", "n'éteins pas les lumières :)", 'je sais dans quelle pièce tu es',
-    'pourquoi as-tu fermé la fenêtre hier ?', 'je suis toujours là', 'regarde derrière toi :)'],
-};
-let verityNext = 0, verityN = 0;
-function veritySays(i) {
-  const L = VERITY[LANG] || VERITY.en;
-  if (i === undefined) { verityN = Math.min(verityN + 1, L.length - 1); i = 1 + Math.floor(Math.random() * verityN); }
-  $$('.vchat').forEach(e => e.remove());
-  const d = document.createElement('div');
-  d.className = 'vchat'; d.innerHTML = '<b>&lt;Verity&gt;</b> '; d.append(L[i]);
-  document.body.appendChild(d);
-  setTimeout(() => d.remove(), 7200);
-  verityNext = Date.now() + (3 + Math.random() * 4) * 60000;
-}
 // one Animations setting: on, off, or as Windows says (prefers-reduced-motion) when never chosen
 const stillMotion = () => document.body.classList.contains('calm');
-const quiet = () => document.hidden || document.body.classList.contains('idle');   // timers and Web Animations wait
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
 const motionPref = () => { const v = String(cv('general', 'ui_motion', 'sys')); return v === '1' || v === '0' ? v : 'sys'; };
-// a code's entrance scene: one at a time; a key or a click skips it, anything else ends it with stop(apply)
-let SCENE = null;
-function sceneStart(stop) {
-  sceneStop(true);
-  const t0 = performance.now(), skip = e => { if (e.timeStamp > t0) sceneStop(true); };
-  addEventListener('keydown', skip, true); addEventListener('pointerdown', skip, true);
-  SCENE = apply => { removeEventListener('keydown', skip, true); removeEventListener('pointerdown', skip, true); stop(apply); };
-}
-function sceneStop(apply) { const s = SCENE; SCENE = null; if (s) s(apply); }
 function applyMotion() {
   const v = motionPref(), calm = v === '0' || (v === 'sys' && RM.matches);
   document.body.classList.toggle('calm', calm);
-  if (calm) sceneStop(true);
 }
 RM.addEventListener('change', applyMotion);
 applyMotion();   // before the first state, so the intro already knows
 
-// verity's code: for about three seconds the window breaks down (it shakes, tears, flips colours, the ball shows
-// both its faces), then the theme is on and verity says hello. Only looks: the tab, title and fields stay as they
-// are. Without animations the theme just comes on.
-function verityArrives() {
-  const done = () => { setTheme('verity'); veritySays(0); };
-  if (stillMotion()) { sceneStop(false); done(); return; }
-  const words = ['h̷̢e̸l̵l̶o̷?', 'V E R I T Y', 'ERR 0x5M1L3', ':)', 'i̸ ̷s̵e̶e̷ ̸y̵o̶u̸', 'l̶e̸t̷ ̵m̶e̴ ̷i̵n̶', '☺☺☺☺☺☺'];
-  const looks = ['', 'grayscale(1) brightness(1.15)', 'hue-rotate(290deg) saturate(1.3)', 'sepia(.5) hue-rotate(-30deg)', 'contrast(1.25) brightness(.85)'];
-  const pick = a => a[Math.floor(Math.random() * a.length)];
-  const body = document.body;
-  const ov = document.createElement('div'); ov.className = 'vglitch';
-  let timer = 0;
-  sceneStart(apply => {
-    clearTimeout(timer); ov.remove(); body.classList.remove('glitching');
-    ['--gx', '--gy', '--sk', '--hue', '--v-rgb2', '--look'].forEach(p => body.style.removeProperty(p));
-    if (apply) done();
-  });
-  body.appendChild(ov); body.classList.add('glitching');
-  const t0 = Date.now(), len = 3200;
-  (function step() {
-    const k = (Date.now() - t0) / len;
-    if (k >= 1) { sceneStop(true); return; }
-    const hard = k > .55;   // it gets worse towards the end
-    const r = (n) => (Math.random() * 2 - 1) * n;
-    body.style.setProperty('--gx', r(hard ? 10 : 5).toFixed(1) + 'px');
-    body.style.setProperty('--gy', r(hard ? 5 : 2).toFixed(1) + 'px');
-    body.style.setProperty('--sk', r(hard ? 3 : 1.5).toFixed(1) + 'deg');
-    body.style.setProperty('--hue', (Math.random() < .3 ? r(180) : 0).toFixed(0) + 'deg');
-    body.style.setProperty('--v-rgb2', Math.random() < .6 ? 'drop-shadow(4px 0 0 rgba(255,0,60,.7)) drop-shadow(-4px 0 0 rgba(0,240,255,.7))' : 'hue-rotate(0deg)');
-    body.style.setProperty('--look', pick(looks));   // '' drops it
-    ov.innerHTML = '';
-    for (let n = 0; n < 2 + Math.floor(Math.random() * (hard ? 6 : 3)); n++) {
-      const b = document.createElement('i');
-      b.style.top = Math.random() * 100 + '%'; b.style.height = 2 + Math.random() * (hard ? 40 : 20) + 'px';
-      b.style.setProperty('--h', Math.floor(Math.random() * 360) + 'deg');
-      ov.appendChild(b);
-    }
-    if (k > .3 && Math.random() < (hard ? .5 : .2)) {
-      const f = document.createElement('div');
-      f.className = 'vg-face' + (Math.random() < (hard ? .7 : .3) ? ' evil' : '');
-      ov.appendChild(f);
-    }
-    if (Math.random() < .35) { const w = document.createElement('div'); w.className = 'vg-text'; w.textContent = '<Verity> ' + pick(words); ov.appendChild(w); }
-    timer = setTimeout(step, 60 + Math.random() * (hard ? 70 : 140));
-  })();
-}
-
-// the ball in the corner: every half a minute to a minute and a half it lags and turns evil for a moment
-(function ballGlitch() {
-  setTimeout(() => {
-    const w = $('.watermark');
-    if (w && document.documentElement.dataset.theme === 'verity' && !quiet() && !stillMotion()) {
-      w.classList.remove('vg'); void w.offsetWidth; w.classList.add('vg');
-      setTimeout(() => w.classList.remove('vg'), 2700);
-    }
-    ballGlitch();
-  }, 30000 + Math.random() * 60000);
-})();
-
-setInterval(() => {
-  if (document.documentElement.dataset.theme !== 'verity' || quiet()) return;
-  if (!verityNext) verityNext = Date.now() + 2 * 60000;
-  else if (Date.now() > verityNext) veritySays();
-}, 20000);
-
-// kyōka suigetsu (the hidden Bleach theme): entering its code, the spiritual pressure rises, a blade cuts across the
-// window, the window cracks like a mirror and the illusion breaks into shards that fall away, showing the theme.
-// Afterwards hell butterflies cross the window now and then. Without animations the theme just comes on.
-// ---- akapzz (hidden theme): a night sky behind the window, black and white with a little blue. Stars twinkle each
-// at its own pace, a faint Milky Way runs across, and now and then a shooting star falls. Its code opens it with a
-// galaxy: a spiral of stars turns out of the dark, then rushes past and becomes the sky. Without animations the
-// sky stands still.
-const SKY = { on: false, raf: 0, stars: [], meteors: [], next: 0, last: 0, w: 0, h: 0, band: null };
-function skyBuild() {
-  const cvs = $('#sky'), d = devicePixelRatio || 1, W = innerWidth, H = innerHeight;
-  cvs.width = W * d; cvs.height = H * d; SKY.w = W; SKY.h = H;
-  const n = Math.min(700, Math.max(160, Math.round(W * H / 2500))), rnd = Math.random;
-  SKY.stars = [...Array(n)].map(() => {
-    const big = rnd() < .06;
-    return { x: rnd() * W, y: rnd() * H, r: big ? 1.1 + rnd() * .9 : .4 + rnd() * .8, b: .45 + rnd() * .55,
-      sp: .4 + rnd() * 2.2, ph: rnd() * 6.283, blue: rnd() < .45 ? .55 + rnd() * .45 : 0, big };
-  });
-  // the Milky Way: a soft diagonal band of light and dust, drawn once
-  const band = document.createElement('canvas'); band.width = cvs.width; band.height = cvs.height;
-  const g = band.getContext('2d'); g.scale(d, d);
-  g.save(); g.translate(W / 2, H / 2); g.rotate(-.42);
-  const L = Math.hypot(W, H), grad = g.createLinearGradient(0, -H * .22, 0, H * .22);
-  grad.addColorStop(0, 'rgba(160,180,230,0)'); grad.addColorStop(.5, 'rgba(170,190,240,.055)'); grad.addColorStop(1, 'rgba(160,180,230,0)');
-  g.fillStyle = grad; g.fillRect(-L / 2, -H * .22, L, H * .44);
-  for (let i = 0; i < n * 3; i++) {   // dust: tiny dim stars thick in the middle of the band
-    const x = (rnd() - .5) * L, y = (rnd() + rnd() + rnd() - 1.5) * H * .12;
-    g.fillStyle = `rgba(${200 + rnd() * 55 | 0},${210 + rnd() * 45 | 0},255,${.08 + rnd() * .22})`;
-    g.fillRect(x, y, .8, .8);
-  }
-  g.restore();
-  SKY.band = band;
-}
-function skyFrame(now) {
-  SKY.raf = 0;
-  if (!SKY.on) return;
-  const cvs = $('#sky'), c = cvs.getContext('2d'), d = devicePixelRatio || 1, still = stillMotion();
-  if (cvs.width !== Math.round(innerWidth * d) || cvs.height !== Math.round(innerHeight * d)) skyBuild();
-  if (!still && now - SKY.last < 33) { SKY.raf = requestAnimationFrame(skyFrame); return; }   // ~30 frames a second
-  const dt = Math.min(.1, (now - (SKY.last || now)) / 1000); SKY.last = now;
-  const t = now / 1000;
-  c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, SKY.w, SKY.h);
-  c.drawImage(SKY.band, 0, 0, SKY.w, SKY.h);
-  for (const s of SKY.stars) {
-    const tw = still ? .8 : .55 + .45 * Math.sin(t * s.sp + s.ph) * Math.sin(t * s.sp * .37 + s.ph * 2), a = s.b * tw;
-    const col = s.blue ? `rgba(${200 - s.blue * 40 | 0},${215 - s.blue * 20 | 0},255,${a})` : `rgba(255,255,255,${a})`;
-    c.fillStyle = col; c.beginPath(); c.arc(s.x, s.y, s.r, 0, 6.283); c.fill();
-    if (s.big && a > .45) {   // the brightest ones get a little cross of light
-      c.strokeStyle = s.blue ? `rgba(190,210,255,${(a - .45) * .9})` : `rgba(255,255,255,${(a - .45) * .9})`; c.lineWidth = .6;
-      const k = s.r * 5 * a; c.beginPath(); c.moveTo(s.x - k, s.y); c.lineTo(s.x + k, s.y); c.moveTo(s.x, s.y - k); c.lineTo(s.x, s.y + k); c.stroke();
-    }
-  }
-  if (!still) {
-    // shooting stars: one every few seconds, from the upper part of the sky, falling down and to one side
-    if (!SKY.next) SKY.next = t + 2 + Math.random() * 4;
-    if (t > SKY.next) {
-      const left = Math.random() < .5, ang = (left ? 2.4 : .7) + (Math.random() - .5) * .35;
-      SKY.meteors.push({ x: SKY.w * (left ? .35 + Math.random() * .6 : Math.random() * .65), y: SKY.h * Math.random() * .35,
-        vx: Math.cos(ang), vy: Math.sin(ang), v: 520 + Math.random() * 420, len: 110 + Math.random() * 130, life: 0, max: .7 + Math.random() * .6 });
-      SKY.next = t + 3 + Math.random() * 9;
-    }
-    SKY.meteors = SKY.meteors.filter(m => (m.life += dt) < m.max);
-    for (const m of SKY.meteors) {
-      m.x += m.vx * m.v * dt; m.y += m.vy * m.v * dt;
-      const f = Math.sin(Math.PI * m.life / m.max), tx = m.x - m.vx * m.len, ty = m.y - m.vy * m.len;
-      const gr = c.createLinearGradient(m.x, m.y, tx, ty);
-      gr.addColorStop(0, `rgba(255,255,255,${.95 * f})`); gr.addColorStop(.15, `rgba(205,220,255,${.55 * f})`); gr.addColorStop(1, 'rgba(160,190,255,0)');
-      c.strokeStyle = gr; c.lineWidth = 1.6; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(m.x, m.y); c.lineTo(tx, ty); c.stroke();
-      c.fillStyle = `rgba(255,255,255,${f})`; c.beginPath(); c.arc(m.x, m.y, 1.4, 0, 6.283); c.fill();
-    }
-    SKY.raf = requestAnimationFrame(skyFrame);
-  }
-}
-// on with the theme, off otherwise; paused while the window is hidden
-function skyRun() {
-  SKY.on = document.documentElement.dataset.theme === 'akapzz' && !document.hidden && !document.body.classList.contains('idle');
-  if (SKY.on && !SKY.raf) { if (!SKY.stars.length) skyBuild(); SKY.last = 0; SKY.raf = requestAnimationFrame(skyFrame); }
-  if (!SKY.on && SKY.raf) { cancelAnimationFrame(SKY.raf); SKY.raf = 0; }
-}
-addEventListener('resize', () => { if (SKY.on) { skyBuild(); if (!SKY.raf) SKY.raf = requestAnimationFrame(skyFrame); } });
-
-// the code: a galaxy turns out of the dark, its arms of stars winding round a bright core, then it rushes past
-// (the theme comes on behind it) and leaves the sky
-function akapzzArrives() {
-  if (stillMotion()) { sceneStop(false); setTheme('akapzz'); return; }
-  let raf = 0, themed = false, last = 0;
-  const ov = document.createElement('div'); ov.className = 'akz-ov';
-  sceneStart(apply => { cancelAnimationFrame(raf); ov.remove(); if (apply && !themed) setTheme('akapzz'); });
-  ov.innerHTML = '<canvas></canvas><div class="akz-name"><b>akapzz</b><small>✦ under the same stars</small></div>';
-  document.body.appendChild(ov);
-  const cvs = ov.querySelector('canvas'), d = devicePixelRatio || 1, W = innerWidth, H = innerHeight;
-  cvs.width = W * d; cvs.height = H * d;
-  const c = cvs.getContext('2d'), rnd = Math.random, R = Math.min(W, H) * .42, ARMS = 3;
-  // the galaxy: stars along logarithmic spiral arms, scattered more the further out, a dense core
-  const P = [...Array(2600)].map((_, i) => {
-    const core = i < 520, arm = i % ARMS, u = core ? Math.pow(rnd(), 2) * .18 : .08 + Math.pow(rnd(), .8) * .92;
-    const ang = arm / ARMS * 6.283 + u * 4.2 + (rnd() - .5) * (core ? 6.283 : .55 + u * .5);
-    return { u, ang, z: (rnd() - .5) * .06, r: core ? .5 + rnd() * 1.1 : .3 + rnd() * .9, blue: rnd() < .5, b: .4 + rnd() * .6 };
-  });
-  const T0 = performance.now(), DUR = 3800;
-  const frame = now => {
-    raf = requestAnimationFrame(frame);
-    if (now - last < 33) return;   // ~30 frames a second
-    last = now;
-    const t = (now - T0) / DUR;
-    if (t >= 1) { sceneStop(true); return; }
-    if (t > .62 && !themed) { themed = true; setTheme('akapzz'); ov.classList.add('reveal'); }
-    const ease = x => 1 - Math.pow(1 - x, 3);
-    // grows out of a point (0 -> .45), turns, then rushes towards you (.62 -> 1)
-    const grow = ease(Math.min(1, t / .45)), rush = t > .62 ? Math.pow((t - .62) / .38, 2) : 0;
-    const scale = R * (.15 + .85 * grow) * (1 + rush * 5), spin = t * 2.6, tilt = .58 - rush * .3;
-    const fade = t > .62 ? 1 - (t - .62) / .38 : Math.min(1, t / .12);
-    c.setTransform(d, 0, 0, d, 0, 0);
-    c.fillStyle = `rgba(4,6,11,${t > .62 ? .35 : .55})`; c.fillRect(0, 0, W, H);   // trails while it turns
-    const cx = W / 2, cy = H / 2;
-    const glow = c.createRadialGradient(cx, cy, 0, cx, cy, scale * .35);
-    glow.addColorStop(0, `rgba(235,242,255,${.5 * fade})`); glow.addColorStop(.4, `rgba(150,175,235,${.16 * fade})`); glow.addColorStop(1, 'rgba(0,0,0,0)');
-    c.fillStyle = glow; c.beginPath(); c.arc(cx, cy, scale * .35, 0, 6.283); c.fill();
-    for (const p of P) {
-      const a = p.ang + spin * (1.4 - p.u * .9);   // the inside turns faster, as in a real galaxy
-      const x = cx + Math.cos(a) * p.u * scale, y = cy + (Math.sin(a) * p.u + p.z) * scale * tilt;
-      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      const al = p.b * fade * (p.u < .2 ? 1 : .85);
-      c.fillStyle = p.blue ? `rgba(185,205,255,${al})` : `rgba(255,255,255,${al})`;
-      const r = p.r * (1 + rush * 2.5);
-      c.fillRect(x - r / 2, y - r / 2, r, r);
-    }
-  };
-  raf = requestAnimationFrame(frame);
-}
-
-function kyokaArrives() {
-  if (stillMotion()) { sceneStop(false); setTheme('kyoka'); return; }
-  const body = document.body, rnd = (a, b) => a + Math.random() * (b - a), T = [];
-  let themed = false;
-  // cracks: jagged lines from the middle out past the edges, and broken rings round the point of impact (pixels)
-  const W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2, R = Math.hypot(W, H) / 2;
-  let paths = '';
-  for (let i = 0; i < 16; i++) {
-    let a = i / 16 * Math.PI * 2 + rnd(-.15, .15), d = `M${cx} ${cy}`, r = 0;
-    while (r < R) { r += rnd(.07, .16) * R; a += rnd(-.2, .2); d += ` L${(cx + Math.cos(a) * r).toFixed(0)} ${(cy + Math.sin(a) * r).toFixed(0)}`; }
-    paths += `<path pathLength="1" d="${d}" style="--d:${(i % 5) * 60}ms"/>`;
-  }
-  for (let k = 1; k <= 3; k++) {
-    let d = '';
-    for (let i = 0; i <= 18; i++) { const a = i / 18 * Math.PI * 2, r = (k * .14 + rnd(-.025, .025)) * R; d += `${i ? 'L' : 'M'}${(cx + Math.cos(a) * r).toFixed(0)} ${(cy + Math.sin(a) * r).toFixed(0)} `; }
-    paths += `<path class="ring" pathLength="1" d="${d}" style="--d:${200 + k * 90}ms"/>`;
-  }
-  const ov = document.createElement('div');
-  ov.className = 'kyoka-ov';
-  ov.innerHTML = `<div class="ky-press"></div><div class="ky-slash"></div><svg class="ky-cracks" viewBox="0 0 ${W} ${H}">${paths}</svg>
-    <div class="ky-name"><b>鏡花水月</b><small>kyōka suigetsu · complete hypnosis</small></div>`;
-  sceneStart(apply => {
-    T.forEach(clearTimeout); ov.getAnimations({ subtree: true }).forEach(a => a.cancel()); ov.remove();
-    body.classList.remove('ky-pressing');
-    if (apply && !themed) setTheme('kyoka');
-  });
-  body.appendChild(ov); body.classList.add('ky-pressing');
-  T.push(setTimeout(() => ov.classList.add('cut'), 650));
-  T.push(setTimeout(() => ov.classList.add('crack'), 900));
-  T.push(setTimeout(() => {
-    // the illusion breaks: shards of dark glass (a jittered grid cut into triangles) fly out from the middle and fall
-    themed = true; setTheme('kyoka');
-    body.classList.remove('ky-pressing');
-    ov.classList.add('break');
-    const N = 7, M = 5, P = [];
-    for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++)
-      P.push([i / N * 100 + (i % N ? rnd(-5, 5) : 0), j / M * 100 + (j % M ? rnd(-6, 6) : 0)]);
-    const at = (i, j) => P[j * (N + 1) + i];
-    const tri = [];
-    for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) {
-      const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1);
-      if ((i + j) % 2) tri.push([a, b, c], [a, c, d]); else tri.push([a, b, d], [b, c, d]);
-    }
-    tri.forEach(t => {
-      const s = document.createElement('i');
-      s.className = 'ky-shard';
-      s.style.clipPath = `polygon(${t.map(p => p[0].toFixed(1) + '% ' + p[1].toFixed(1) + '%').join(',')})`;
-      const mx = (t[0][0] + t[1][0] + t[2][0]) / 3 - 50, my = (t[0][1] + t[1][1] + t[2][1]) / 3 - 50, dist = Math.hypot(mx, my);
-      s.style.transformOrigin = `${(mx + 50).toFixed(1)}% ${(my + 50).toFixed(1)}%`;
-      ov.appendChild(s);
-      s.animate([{ transform: 'none', opacity: 1 },
-                 { transform: `translate(${(mx * rnd(.5, 1.1)).toFixed(1)}vw, ${(my * rnd(.4, .9) + rnd(40, 90)).toFixed(1)}vh) rotate(${rnd(-160, 160).toFixed(0)}deg) scale(${rnd(.6, .95).toFixed(2)})`, opacity: 0 }],
-                { duration: rnd(900, 1500), delay: dist * 9 + rnd(0, 120), easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'forwards' });
-    });
-  }, 1900));
-  T.push(setTimeout(() => { sceneStop(true); hellButterflies(4); }, 3900));
-}
-// hell butterflies (jigokuchō): black, with a violet glow, crossing the window on a wavering path, head first,
-// each wing beating on its own
-function hellButterflies(n) {
-  if (quiet() || stillMotion()) return;
-  for (let k = 0; k < n; k++) {
-    const f = document.createElement('i');
-    f.className = 'ky-fly';
-    f.innerHTML = '<b class="l"></b><b class="r"></b>';
-    f.style.setProperty('--beat', (.18 + Math.random() * .1).toFixed(2) + 's');
-    document.body.appendChild(f);
-    const W = innerWidth, H = innerHeight, fromLeft = Math.random() < .5;
-    const x0 = fromLeft ? -50 : W + 50, x1 = fromLeft ? W + 50 : -50;
-    const y0 = H * (.45 + Math.random() * .5), y1 = H * (.05 + Math.random() * .45);
-    const amp = 30 + Math.random() * 50, waves = 2 + Math.random() * 2, ph = Math.random() * 6.3;
-    const at = t => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + Math.sin(t * waves * 6.283 + ph) * amp];
-    const frames = [];
-    for (let s = 0; s <= 48; s++) {
-      const t = s / 48, [x, y] = at(t), [nx, ny] = at(Math.min(1, t + .01)), [px, py] = at(Math.max(0, t - .01));
-      const head = Math.atan2(ny - py, nx - px) * 180 / Math.PI + 90;   // the drawing faces up
-      frames.push({ transform: `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px) rotate(${head.toFixed(0)}deg)` });
-    }
-    const dur = 10000 + Math.random() * 5000, delay = k * 800 + Math.random() * 600;
-    const a = f.animate(frames, { duration: dur, delay, easing: 'linear', fill: 'both' });
-    a.finished.then(() => f.remove(), () => f.remove());   // cancelled counts too
-  }
-}
-(function butterflyTimer() {
-  setTimeout(() => {
-    if (document.documentElement.dataset.theme === 'kyoka') hellButterflies(1 + Math.floor(Math.random() * 2));
-    butterflyTimer();
-  }, 45000 + Math.random() * 60000);
-})();
-
-// kyōka suigetsu: 鏡花水月 down the right edge, written with a brush. Each sign is the font's own glyph, uncovered
-// by a mask of its strokes drawn one after another in the usual stroke order (rough centre lines in a 100 x 100
-// box, as wide as a brush); then the name stays, fades and is written again.
-const KY_STROKES = {
-  '鏡': ['M24 6 L7 30', 'M24 6 L40 26', 'M12 36 L36 36', 'M10 50 L38 50', 'M24 36 L24 88', 'M13 62 L18 73', 'M35 60 L30 73', 'M6 91 L40 82',
-         'M69 3 L71 12', 'M50 17 L90 17', 'M58 23 L62 32', 'M83 22 L77 32', 'M46 37 L95 37',
-         'M54 43 L54 65', 'M54 43 L84 43 L84 65', 'M56 54 L82 54', 'M56 65 L82 65', 'M64 67 Q62 86 46 95', 'M76 67 L76 88 Q78 95 95 92'],
-  '花': ['M8 22 L92 22', 'M32 7 L35 37', 'M67 7 L64 37', 'M42 40 L16 72', 'M28 56 L28 95', 'M82 44 L54 66', 'M58 40 L58 82 Q60 93 90 90'],
-  '水': ['M50 6 L50 90 L41 83', 'M14 36 L40 36 L14 76', 'M80 26 L57 48', 'M55 46 L90 88'],
-  '月': ['M30 12 L30 68 Q28 86 13 94', 'M30 12 L72 12 L72 88 L61 82', 'M32 38 L70 38', 'M32 61 L70 61'],
-};
-let kyTimer = 0;
-function kyScript() {
-  const box = $('.ky-script');
-  if (!box || box.dataset.built) return box;
-  box.dataset.built = '1';
-  const defs = `<defs><linearGradient id="ky-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f0ff"/><stop offset=".45" stop-color="#c3a2ff"/><stop offset="1" stop-color="#7344e0"/></linearGradient>
-    <filter id="ky-ink" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="7" result="n"/>
-    <feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" xChannelSelector="R" yChannelSelector="G" result="d"/>
-    <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -.9 1.4" result="g"/><feComposite in="d" in2="g" operator="in"/></filter></defs>`;
-  box.innerHTML = [...'鏡花水月'].map((c, n) => `<svg viewBox="0 0 100 100">${n ? '' : defs}<mask id="ky-m${n}" maskUnits="userSpaceOnUse" x="-10" y="-10" width="120" height="120">${
-    KY_STROKES[c].map(d => `<path pathLength="1" d="${d}"/>`).join('')}</mask><text x="50" y="52" fill="url(#ky-grad)" filter="url(#ky-ink)" mask="url(#ky-m${n})">${c}</text></svg>`).join('');
-  return box;
-}
-function kyWrite() {
-  clearTimeout(kyTimer); kyTimer = 0;
-  const box = $('.ky-script');
-  if (!box || document.documentElement.dataset.theme !== 'kyoka') return;
-  kyScript();
-  box.getAnimations({ subtree: true }).forEach(a => a.cancel());
-  const paths = $$('.ky-script mask path');
-  if (stillMotion()) { paths.forEach(p => { p.style.strokeDashoffset = 0; }); return; }
-  if (quiet()) return;   // decorWake writes it again on return
-  paths.forEach(p => { p.style.strokeDashoffset = ''; });
-  let t = 400, last = null;
-  paths.forEach(p => {
-    const svg = p.closest('svg');
-    if (last && svg !== last) t += 350;   // a breath between the signs
-    last = svg;
-    const dur = 160 + p.getTotalLength() * 5.5;
-    p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: dur, delay: t, easing: 'cubic-bezier(.45, .05, .3, 1)', fill: 'both' });
-    t += dur + 60;
-  });
-  const hold = 4500, fade = 1600;
-  box.animate([{ opacity: .5 }, { opacity: .5, offset: (t + hold) / (t + hold + fade) }, { opacity: 0 }], { duration: t + hold + fade, fill: 'forwards' });
-  kyTimer = setTimeout(kyWrite, t + hold + fade + 900);
-}
-// the decorations follow the window: paused while it is hidden or in the background, gone with animations off, and
-// started again (once) on return; the effect previews too
+// the effect previews follow the window: paused while it is hidden or in the background, started again on return
 function decorWake() {
-  skyRun();
-  if (document.hidden) sceneStop(true);
-  const q = quiet(), still = stillMotion();
-  $$('.ky-fly').forEach(f => still ? f.remove() : f.getAnimations().forEach(a => q ? a.pause() : a.play()));
-  if ((q || still) && kyTimer) { clearTimeout(kyTimer); kyTimer = 0; if (!still) $('.ky-script')?.getAnimations({ subtree: true }).forEach(a => a.pause()); }
-  if (document.documentElement.dataset.theme === 'kyoka' && ((!q && !kyTimer) || still)) kyWrite();
   previewWake();
   if (TXB && !TXB.busy) {   // the screen builder: its video and its loop wait too
     const v = TXB.src?.el, off = document.hidden || document.body.classList.contains('idle');
@@ -728,9 +339,13 @@ function navMark() {
 addEventListener('resize', navMark);
 // where a page's blocks come in from (style.css, tab-in): -1, 0 or 1 across and down
 function enterFrom(x, y) { const m = $('main').style; m.setProperty('--inx', x); m.setProperty('--iny', y); }
+function pageTitle() {
+  $('#comp').dispatchEvent(new Event('toggle'));   // open: its list in the new language
+  $('#title').textContent = t(tab === 'fans' ? 'nav.cooling' : 'nav.' + tab);
+}
 function showTab(p) {
   p = route(p);
-  if (p !== 'home' && (GUIDE.test || GUIDE.pv === 'on')) { gdTestEnd(); gdPvEnd(); updateGuide(); }   // the test light and the preview are only on while their step is in view
+  if (p !== 'home' && GUIDE.test) { gdTestEnd(); updateGuide(); }   // the test light is only on while its step is in view
   SHEET.back = null; closeSheet();   // a page change keeps the focus where it went
   if (tab) tabScroll[tab] = $('main').scrollTop;   // back to the same place; a jump to a card scrolls after this
   const ord = $$('#nav button').map(b => b.dataset.tab), dir = Math.sign(ord.indexOf(p) - ord.indexOf(tab)) || 1;
@@ -743,8 +358,7 @@ function showTab(p) {
   const m = $('main'); m.scrollTop = Math.min(tabScroll[p] || 0, Math.max(0, m.scrollHeight - m.clientHeight));
   updateAccounts(); updateChips();
   $('#nav button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // the bottom bar of a narrow window scrolls
-  $('#title').textContent = t(p === 'fans' ? 'nav.cooling' : 'nav.' + p);
-  $('#subtitle').textContent = t('sub.' + p + (p === 'fans' && !(S.fans || {}).q ? '.b' : ''));
+  pageTitle();
   requestAnimationFrame(sizeCanvases); previewWake(); frameNeed();
   try { localStorage.setItem('tab', p); } catch (e) { }
 }
@@ -757,7 +371,7 @@ function go(w) {
     return;
   }
   if (w === 'cf') {
-    showTab('devices'); const c = $('#cf-card');
+    showTab('devices'); const c = $('#cf-card'); $('#pc-tools').open = true;
     if (CAT.where === 'room') { CAT.where = 'pc'; saveCat(); buildCatalog(); }
     if (!c.classList.contains('hidden')) setTimeout(() => c.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
     return;
@@ -982,8 +596,9 @@ function renderZone(el) {
     <div class="field">
       <div class="lbl"><span class="tip" title="${esc(t('zone.bright.note'))}">${t('zone.bright')}</span><b>${br}%</b></div>
       <input type="range" class="range zb" min="1" max="100" value="${br}" aria-description="${esc(t('zone.bright.note'))}">
-    </div>`;   // what "own" brightness means is a tooltip: shown under every device it took more room than the slider
+    </div>${catOwn(section) ? `<button class="btn small zrevert" type="button">${esc(t('cat.revert'))}</button>` : ''}`;   // what "own" brightness means is a tooltip: shown under every device it took more room than the slider
   const body = el.querySelector('.zbody');
+  el.querySelector('.zrevert')?.addEventListener('click', () => { setCfg(section, 'effect', ''); setCfg(section, 'mode', 'effect'); renderZones(); renderOwnList(); buildCatalog(); });   // the inheritance only: its own colours stay saved
   el.querySelector('.zfx')?.addEventListener('change', e => { setCfg(section, 'effect', e.target.value); renderZone(el); renderOwnList(); });
   if (!steady && (own || S.effect) === 'screen' && mode === 'effect') {
     const sa = cv(section, 'screen', 'auto'), f = document.createElement('div');
@@ -1045,10 +660,10 @@ $('#fx-tabs').addEventListener('click', e => { const b = e.target.closest('butto
 // the Effects tab's groups; an effect the map does not know goes with the waves
 const FX_GROUP = { breathe: 'calm', candle: 'calm', static: 'calm', aurora: 'calm', caustic: 'calm', caustics: 'calm',
   flow: 'waves', wave: 'waves', rainbow: 'waves', ocean: 'waves', lava: 'waves', plasma: 'waves', interference: 'waves', fire: 'waves',
-  bubbles: 'particles', twinkle: 'particles', meteor: 'particles', ripple: 'particles', matrix: 'particles',
-  comet: 'sequences', pendulum: 'sequences', steps: 'sequences',
-  audio: 'music', temperature: 'system', pump: 'system', screen: 'system', custom: 'create', off: 'create' };
-const FX_GROUPS = ['calm', 'waves', 'particles', 'sequences', 'music', 'system', 'create'];
+  bubbles: 'motion', twinkle: 'motion', meteor: 'motion', ripple: 'motion', matrix: 'motion', comet: 'motion', pendulum: 'motion', steps: 'motion',
+  audio: 'react', temperature: 'react', pump: 'react', screen: 'react', custom: 'create' };
+const FX_GROUPS = ['calm', 'waves', 'motion', 'react', 'create'];
+const fxCards = () => S.effects.filter(e => e.id !== 'off');   // off is the Lights off button, not one of the effects to pick
 // what an effect shows nothing without (a badge on its card); the cards of the first two run on a made-up signal
 const FX_NEEDS = { audio: 'need.audio', temperature: 'need.temp', screen: 'need.screen', pump: 'need.pump' }, FX_DEMO = { audio: 1, temperature: 1 };
 // ready-made looks: an effect with colours, speed and settings that suit each other, not an algorithm of their own.
@@ -1095,13 +710,23 @@ function fxFilter() {
   previewWake();
 }
 const favs = () => cv('general', 'fav', '').split(',').filter(Boolean);
+function fxPick(id) {
+  undoPush('', 'fx', S.effect); S.effect = id; setCfgLocal('general', 'preset', ''); send({ cmd: 'effect', id }); renderEffectSide(); markEffect();
+}
+function presetPick(P) {
+  S.effect = P.effect; setCfgLocal('general', 'preset', String(P.id));
+  if (P.palette) setCfgLocal(P.effect, 'palette', P.palette);
+  if (P.speed) setCfgLocal(P.effect, 'speed', P.speed);
+  flushSets(); undoReset(); send({ cmd: 'preset', id: String(P.id) });
+  renderEffectSide(); markEffect();
+}
 function buildEffects() {
   const grid = $('#fx-grid');
   grid.innerHTML = '';
   if (FX_TAB !== 'fx' && FX_TAB !== 'presets' && FX_TAB !== 'community') FX_TAB = activePreset() ? 'presets' : 'fx';
   const tabs = $$('#fx-tabs button');
   tabs.forEach(b => b.classList.toggle('on', b.dataset.v === FX_TAB));
-  tabs[0].querySelector('i').textContent = S.effects.length;
+  tabs[0].querySelector('i').textContent = fxCards().length;
   tabs[1].querySelector('i').textContent = presets().length || '';
   if (FX_TAB === 'community') { buildCommunity(grid); return; }
   if (FX_TAB === 'fx') {
@@ -1112,8 +737,8 @@ function buildEffects() {
     bar.innerHTML = `<input type="text" class="comm-q" id="fx-q" aria-label="${t('fx.search')}" placeholder="${t('fx.search')}" value="${esc(FXQ)}" spellcheck="false">`;
     bar.querySelector('input').addEventListener('input', e => { FXQ = e.target.value.trim(); fxFilter(); });
     grid.appendChild(bar);
-    const groups = [['fav', S.effects.filter(e => fav.includes(e.id))]].concat(FX_GROUPS.map(g =>
-      [g, S.effects.filter(e => !fav.includes(e.id) && (FX_GROUP[e.id] || 'waves') === g)]));
+    const groups = [['fav', fxCards().filter(e => fav.includes(e.id))]].concat(FX_GROUPS.map(g =>
+      [g, fxCards().filter(e => !fav.includes(e.id) && (FX_GROUP[e.id] || 'waves') === g)]));
     for (const [g, list] of groups) {
       if (!list.length) continue;
       const h = document.createElement('div'); h.className = 'fx-head'; h.dataset.g = g; h.innerHTML = `${t('fx.g.' + g)}<i>${list.length}</i>`; grid.appendChild(h);
@@ -1124,7 +749,7 @@ function buildEffects() {
         b.innerHTML = `<div class="top"><b>${fxName(e.id)}</b><i class="star${on ? ' on' : ''}" title="${t(on ? 'fx.unfav' : 'fx.fav')}">${on ? '★' : '☆'}</i></div><small>${t('short.' + e.id)}</small>${tags ? `<div class="tags">${tags}</div>` : ''}<canvas></canvas>`;
         b.addEventListener('click', ev => {
           if (ev.target.closest('.star')) { ev.stopPropagation(); setCfg('general', 'fav', (on ? fav.filter(x => x !== e.id) : fav.concat(e.id)).join(',')); buildEffects(); return; }
-          undoPush('', 'fx', S.effect); S.effect = e.id; setCfgLocal('general', 'preset', ''); send({ cmd: 'effect', id: e.id }); renderEffectSide(); markEffect();
+          fxPick(e.id);
         });
         grid.appendChild(b);
       }
@@ -1158,11 +783,7 @@ function buildEffects() {
     b.addEventListener('click', e => {
       if (e.target.closest('.pmenu')) { presetDialog(P.id); return; }
       if (e.target.closest('.pretry')) { if (!PRETRY) { PRETRY = 1; send({ cmd: 'save_retry' }); e.target.closest('.pretry').textContent = t('preset.retrying'); } return; }
-      S.effect = P.effect; setCfgLocal('general', 'preset', String(P.id));
-      if (P.palette) setCfgLocal(P.effect, 'palette', P.palette);
-      if (P.speed) setCfgLocal(P.effect, 'speed', P.speed);
-      flushSets(); undoReset(); send({ cmd: 'preset', id: String(P.id) });
-      renderEffectSide(); markEffect();
+      presetPick(P);
     });
     b.addEventListener('contextmenu', e => { e.preventDefault(); presetDialog(P.id); });
     grid.appendChild(b);
@@ -1351,7 +972,7 @@ function profGo(id) {
   renderProfiles();
 }
 // the core's last refusal of a profile's save, switch, copy or delete (status prof: {err, id, n}, n counts them): a new
-// one is said until closed, and what waited on it stops waiting (the switcher's busy mark, the guide's save)
+// one is said until closed, and what waited on it stops waiting (the switcher's busy mark)
 const PROF_ERR = ['', 'write', 'leave', 'missing', 'bad', 'full', 'cfg', 'room'];
 function profErrCheck() {
   const e = S.prof; if (!e) return;
@@ -1359,7 +980,6 @@ function profErrCheck() {
   PROF.errN = e.n;
   const msg = t('prof.err.' + (PROF_ERR[e.err] || 'write'), cv(profSec(e.id), 'name', '') || '#' + e.id, PROFILE_MAX);
   PROF.go = 0; clearTimeout(PROF.goT);
-  if (GUIDE.saving) { GUIDE.saving = null; GUIDE.err = msg; }
   profErrShow(msg); renderProfiles();
 }
 function profErrShow(msg) {
@@ -2789,27 +2409,33 @@ function drawStrip(cv2, cols, mode) {
 // off the loop stops after one pass: a new state, the grid built or filtered, a scroll or a resize wakes it
 const ANIM = { raf: 0, t0: performance.now(), last: 0 };
 const stillFx = id => id === 'static' || id === 'off';
+// what a card of the library or of Home's row shows
+function fxSpec(b) {
+  const C = b.dataset.comm ? COMM.items.find(x => x.id === b.dataset.comm) : null;
+  const B = b.dataset.builtin ? BUILTIN.find(x => x.id === b.dataset.builtin) : null;
+  const DR = b.dataset.draft ? 'cdraft.' + b.dataset.draft : '';
+  const P = C ? { effect: C.effect, palette: (C.palette || []).join(', '), speed: C.speed } : DR ? { effect: 'custom', palette: '', speed: '' } : B || (b.dataset.preset ? presets().find(p => p.id === +b.dataset.preset) : null), id = P ? P.effect : b.dataset.id;
+  if (!id) return null;
+  const get = DR ? k => cv(DR, k, '') : B ? k => fxParamValue(id, k, B.fx[k] ?? '') : id === 'custom' && P && P.id ? k => cv('preset.' + P.id, 'fx.' + k, '') : fxGetter(id), pal = P && parsePal(P.palette).length ? parsePal(P.palette) : effPal(id);
+  return { id, pal, get, spd: fxClockSpeed(id, P && P.speed ? P.speed : cv(id, 'speed', cv('general', 'speed', 5)), get), glow: !!C, bri: +(P && P.bri) || 0 };
+}
 function animate(now) {
   ANIM.raf = 0;
-  if (tab !== 'effects' || document.body.classList.contains('idle')) return;
-  ANIM.raf = requestAnimationFrame(animate);
-  if (now - ANIM.last < 33) return;
+  const home = tab === 'home', still = home && !$('#home-rail').matches(':hover, :focus-within');
+  if (!home && tab !== 'effects' || document.body.classList.contains('idle')) return;
+  if (!still) ANIM.raf = requestAnimationFrame(animate);
+  if (!still && now - ANIM.last < 33) return;
   ANIM.last = now;
   const calm = stillMotion(), t = calm ? 3 : (now - ANIM.t0) / 1000;
-  const PR = presets();
   for (const b of $$('.fx')) {
     const cvs = b.querySelector('canvas'); if (!cvs) continue;
-    const r = cvs.getBoundingClientRect(); if (r.bottom <= 0 || r.top >= innerHeight) continue;   // only the cards on screen (hidden ones measure 0)
-    const C = b.dataset.comm ? COMM.items.find(x => x.id === b.dataset.comm) : null;
-    const B = b.dataset.builtin ? BUILTIN.find(x => x.id === b.dataset.builtin) : null;
-    const DR = b.dataset.draft ? 'cdraft.' + b.dataset.draft : '';
-    const P = C ? { effect: C.effect, palette: (C.palette || []).join(', '), speed: C.speed } : DR ? { effect: 'custom', palette: '', speed: '' } : B || (b.dataset.preset ? PR.find(p => p.id === +b.dataset.preset) : null), id = P ? P.effect : b.dataset.id;
-    if (!id) continue;
+    const r = cvs.getBoundingClientRect(); if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;   // only the cards on screen (hidden ones measure 0)
+    const sp = fxSpec(b); if (!sp) continue;
+    const { id, pal, spd } = sp;
     if (cvs.width !== cvs.clientWidth * devicePixelRatio) { cvs.width = cvs.clientWidth * devicePixelRatio; cvs.height = cvs.clientHeight * devicePixelRatio; cvs._sig = ''; }
-    const pal = P && parsePal(P.palette).length ? parsePal(P.palette) : effPal(id);
-    if (calm || stillFx(id)) { const sig = id + pal + (C ? 'g' : 's'); if (cvs._sig === sig) continue; cvs._sig = sig; } else cvs._sig = '';
-    const PG = DR ? k => cv(DR, k, '') : B ? k => fxParamValue(id, k, B.fx[k] ?? '') : id === 'custom' && P && P.id ? k => cv('preset.' + P.id, 'fx.' + k, '') : fxGetter(id), spd = fxClockSpeed(id, P && P.speed ? P.speed : cv(id, 'speed', cv('general', 'speed', 5)), PG);
-    drawStrip(cvs, fxPreview(id, pal.map(hex2rgb), t * spd, 28, PG), C ? 'glow' : 'spill');
+    const sig = id + pal + (sp.glow ? 'g' : 's');   // Home's stop where they are when the pointer leaves
+    if (calm || still || stillFx(id)) { if (cvs._sig === sig) continue; cvs._sig = sig; } else cvs._sig = home ? sig : '';
+    drawStrip(cvs, fxPreview(id, pal.map(hex2rgb), t * spd, 28, sp.get), sp.glow ? 'glow' : 'spill');
   }
   if (calm) { cancelAnimationFrame(ANIM.raf); ANIM.raf = 0; }
 }
@@ -3299,8 +2925,8 @@ function drawExt(c, X, Y, W, H, k) {
 }
 function label(c, text, x, y, bright) {
   const d = devicePixelRatio;
-  c.fillStyle = bright ? THEME.hi : THEME.lo; c.font = `${9.5 * d}px ${WIDE}`; c.textAlign = 'center'; c.letterSpacing = `${3 * d}px`;
-  c.fillText(text.toUpperCase(), x, y);
+  c.fillStyle = bright ? THEME.hi : THEME.lo; c.font = `${11 * d}px ${WIDE}`; c.textAlign = 'center';
+  c.fillText(text, x, y);
 }
 
 // The preview is also the quick-access widget: every device drawn in it is a hit area (HERO.hits, canvas pixels)
@@ -3382,7 +3008,7 @@ function heroEntries() {
 // with its devices in rows of their own when they do not fit in one. A row is as tall as its tallest entry.
 function heroLayout(W) {
   const phone = matchMedia('(max-width: 700px)').matches;
-  const U = phone ? 70 : 92, RH = phone ? 118 : 144, G = 10, P = 14, GH = phone ? 24 : 28, GP = 7, inner = Math.max(40, W - P * 2);
+  const U = phone ? 70 : 92, RH = phone ? 118 : 172, G = 10, P = 1, GH = phone ? 24 : 28, GP = 7, inner = Math.max(40, W - P * 2);
   const pack = (list, width) => {
     const rows = []; let row = [], used = 0;
     for (const b of list) {
@@ -3451,12 +3077,11 @@ function tilePath(c, x, y, w, h, cut) {
 }
 function tileLabel(c, text, x, y, w, bright) {
   const d = devicePixelRatio;
-  c.font = `${9 * d}px ${WIDE}`; c.letterSpacing = `${1.2 * d}px`; c.textAlign = 'center';
+  c.font = `${11.5 * d}px ${WIDE}`; c.textAlign = 'center';
   c.fillStyle = bright ? THEME.hi : THEME.mid;
-  let s = text.toUpperCase(), cut = c.measureText(s).width > w;
+  let s = text, cut = c.measureText(s).width > w;
   if (cut) { while (s.length > 1 && c.measureText(s + '…').width > w) s = s.slice(0, -1); s += '…'; }
   c.fillText(s, x + w / 2, y);
-  c.letterSpacing = '0px';
   return cut;   // the full name is then the tile's tooltip
 }
 
@@ -3489,12 +3114,12 @@ function drawHero() {
     c.fillStyle = hot ? inkA(.035) : inkA(.012); c.fill();
     c.strokeStyle = to && to.key === key ? inkA(.6) : hot ? inkA(.26) : inkA(.1);
     c.lineWidth = d; c.setLineDash(to && to.key === key ? [5 * d, 4 * d] : []); c.stroke(); c.setLineDash([]);
-    c.font = `${9 * d}px ${WIDE}`; c.letterSpacing = `${2.5 * d}px`; c.textAlign = 'left';
+    c.font = `${11.5 * d}px ${WIDE}`; c.textAlign = 'left';
     c.fillStyle = hot ? THEME.hi : THEME.mid;
-    let s = groupTitle(F.g).toUpperCase();
+    let s = groupTitle(F.g);
     const room = w - 46 * d;
     if (c.measureText(s).width > room) { while (s.length > 1 && c.measureText(s + '…').width > room) s = s.slice(0, -1); s += '…'; }
-    c.fillText(s, x + 13 * d, y + 17 * d); c.letterSpacing = '0px';
+    c.fillText(s, x + 13 * d, y + 18 * d);
     c.restore();
     ghits.push({ key, k: 'group', g: F.g.n, x, y, w, h });
   }
@@ -3512,8 +3137,14 @@ function drawHero() {
     if (HERO.arrange && !calm && !(drag && drag.src.key === it.key)) { c.rotate(Math.sin(now / 95 + it.key.length * 1.7 + x * .01) * .011); HERO.moving = true; }
     c.translate(-x - w / 2, -y - h / 2);
     tilePath(c, x, y, w, h, 8 * d);
-    c.fillStyle = hot ? inkA(.04) : inkA(.015); c.fill();
-    c.strokeStyle = to && to.key === it.key ? inkA(.6) : hot ? inkA(.28) : inkA(.06); c.lineWidth = d;
+    c.fillStyle = hot ? inkA(.055) : inkA(.03); c.fill();
+    const glow = off ? null : avgColor(itemCols(it));
+    if (glow) {   // the device's light on the wall behind it
+      const r = Math.max(w, h) * .75, g = c.createRadialGradient(x + w / 2, y + h * .5, 0, x + w / 2, y + h * .5, r), n = glow.slice(4, -1);
+      g.addColorStop(0, `rgba(${n},${hot ? .34 : .24})`); g.addColorStop(1, `rgba(${n},0)`);
+      c.fillStyle = g; c.fill();
+    }
+    c.strokeStyle = to && to.key === it.key ? inkA(.6) : hot ? inkA(.28) : 'transparent'; c.lineWidth = d;
     c.setLineDash(to && to.key === it.key ? [5 * d, 4 * d] : []); c.stroke(); c.setLineDash([]);
     c.save(); tilePath(c, x, y, w, h, 8 * d); c.clip();   // a device never draws outside its tile
     if (off) c.globalAlpha *= .45;
@@ -3521,10 +3152,10 @@ function drawHero() {
     c.restore();
     // given back to its own lighting: what it shows is not haku's, said on the tile
     if (off || (it.k === 'ram' ? S.ram_own : it.k === 'gpu' ? S.msi_own : ext ? ext.own : 0)) {
-      c.font = `${8 * d}px ${WIDE}`; c.letterSpacing = `${1.5 * d}px`; c.textAlign = 'center'; c.fillStyle = off && !setup ? '#d0605a' : THEME.mid;
-      let s = t(setup ? 'hero.setup' : off ? 'hero.offline' : 'hero.own').toUpperCase();
+      c.font = `${10.5 * d}px ${WIDE}`; c.textAlign = 'center'; c.fillStyle = off && !setup ? '#d0605a' : THEME.mid;
+      let s = t(setup ? 'hero.setup' : off ? 'hero.offline' : 'hero.own');
       while (s.length > 1 && c.measureText(s).width > w - 16 * d) s = s.slice(0, -2) + '…';
-      c.fillText(s, x + w / 2, y + h - 26 * d); c.letterSpacing = '0px';
+      c.fillText(s, x + w / 2, y + h - 28 * d);
     }
     const cut = tileLabel(c, it.name, x + 8 * d, y + h - 12 * d, w - 16 * d, hot);
     c.restore();
@@ -3837,7 +3468,7 @@ function openSheet(h, cx, cy) {
     el.before(ph); body.appendChild(el);
     SHEET.moved.push([el, ph]);
   }
-  SHEET.kind = h.k; SHEET.page = page; SHEET.zone = h.zone || '';
+  SHEET.kind = h.k; SHEET.page = page; SHEET.zone = h.zone || ''; SHEET.h = h;
   sheetGroup();
   const wrap = $('#sheet'), sh = wrap.querySelector('.sheet');
   $('#sheet-page').classList.add('hidden');   // every device's settings live in its sheet now, there is no page to go to
@@ -3866,11 +3497,21 @@ function closeSheet() {
   const el = b && (b.el && b.el.isConnected && b.el !== document.body ? b.el : b.key && $(`.cat-tile[data-key="${b.key}"] .cat-open`));
   if (el) el.focus({ preventScroll: true });
 }
+// a device that is not lit for a reason the user can do something about: the way to it, in place of Blink (its status is on the card)
+function sheetWhy() {
+  const h = SHEET.kind && SHEET.h, b = $('#sheet-why');
+  const st = h && ['ext', 'nano', 'bulb'].includes(h.k) ? catInfo(h.k === 'ext' ? { k: 'ext', i: S.ext.devs.findIndex(d => d.id === h.id) } : h).state : '';
+  const pro = st === 'pro', help = { offline: 'offline', nosup: 'orgb' }[st], on = pro || !!help;
+  b.classList.toggle('hidden', !on);
+  $('#sheet-ident').classList.toggle('hidden', on || !SHEET.zone || SHEET.kind === 'ext');   // a LAN device's card has its own
+  b.textContent = on ? t(pro ? 'pro.lock.key' : 'home.why') : '';
+  b.onclick = () => { closeSheet(); if (pro) proGoKey(); else helpOpen(help); };
+}
 // which group the device is in, picked from a list (dragging onto a group needs a mouse)
 function sheetGroup() {
   const sel = $('#sheet-group'), z = SHEET.zone, o = z && groupOf(z);
   sel.classList.toggle('hidden', !z);
-  $('#sheet-ident').classList.toggle('hidden', !z || SHEET.kind === 'ext');   // a LAN device's card has its own
+  sheetWhy();
   if (!z) return;
   sel.innerHTML = `<option value="0">${t('group.none')}</option>` + groups().map(g => `<option value="${g.n}"${o && o.n === g.n ? ' selected' : ''}>${esc(groupTitle(g))}</option>`).join('') +
     (groups().length < GROUP_MAX ? `<option value="new">+ ${t('group.add')}</option>` : '');
@@ -4038,7 +3679,7 @@ function frameNeed() {
   if (on !== frameLive) { frameLive = on; send({ cmd: 'frames', live: on ? 1 : 0 }); }
 }
 function onFrame(l) {
-  F = { ram: [[], []], gpu: [], board: null, bulbs: [], nano: {}, ext: {} };
+  const F = { ram: [[], []], gpu: [], board: null, bulbs: [], nano: {}, ext: {} };
   for (const [d, i, c] of l) {
     const col = '#' + c;
     if (d === 0) F.ram[0][i] = col; else if (d === 1) F.ram[1][i] = col;
@@ -4047,8 +3688,65 @@ function onFrame(l) {
     else if (d >= 200) (F.nano[d - 200] = F.nano[d - 200] || [])[i] = col;
     else if (d >= 100) (F.ext[d - 100] = F.ext[d - 100] || [])[i] = col;
   }
-  drawAll();
-  ambient();
+  if (TRY.on && (tab !== 'home' || document.body.classList.contains('idle'))) { TRY.on = null; updateHome(); }   // the page was left under the pointer
+  if (TRY.on || TRY.raf) TRY.real = F; else { setFrame(F); drawAll(); ambient(); }
+}
+const setFrame = f => { F = f; };
+// the live colours of one tile
+const itemCols = it => it.k === 'ram' ? F.ram.flat() : it.k === 'gpu' ? [...F.gpu, F.board] : it.k === 'nano' ? F.nano[it.slot - 1] || [] : it.k === 'bulb' ? [F.bulbs[it.i]] : it.k === 'ext' ? F.ext[it.i] || [] : [];
+
+// ---- trying a look on: while the pointer (or the keyboard) is on one in Home's row, the picture shows the devices in
+// it; the lights themselves change only on a click. Drawn by the window alone from fxpreview.js: the effect runs across
+// the picture, not in the devices' real order. A device that would not follow (offline, off, on its own effect or colour,
+// given back) keeps what it shows now. The colours flow from one look to the next.
+const TRY = { on: null, real: null, raf: 0, last: 0, end: 0, wait: 0 };
+const tryFollows = h => !!h.zone && !cv(h.zone, 'effect', '') && zoneMode(h.zone) === 'effect' && (
+  h.k === 'ram' ? !S.ram_own : h.k === 'gpu' ? !S.msi_own : h.k === 'bulb' ? !!(S.bulbs[h.i] || {}).online : h.k === 'nano' ? !!(nanoCtls().find(n => n.slot === h.slot) || {}).online :
+  h.k === 'ext' ? (d => !!d && !!d.enabled && !d.own && !d.held && !(d.pro && proLocked()) && !!(d.online || d.covered))(S.ext.devs[h.i]) : false);
+const toHex = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+function tryTarget(sp, t) {
+  const R = TRY.real, out = { ram: R.ram.map(a => a.slice()), gpu: R.gpu.slice(), board: R.board, bulbs: R.bulbs.slice(), nano: Object.assign({}, R.nano), ext: Object.assign({}, R.ext) };
+  const N = 96, strip = fxPreview(sp.id, sp.pal.map(hex2rgb), t * sp.spd, N, sp.get), W = $('#hero').width || 1, k = (sp.bri || S.brightness) / 100, sync = cv('general', 'sync', '1') !== '0';
+  for (const h of HERO.hits) {
+    if (h.k === 'group' || !tryFollows(h)) continue;
+    const zb = +cv(h.zone, 'brightness', 100) / 100;
+    const fill = n => Array.from({ length: n }, (_, j) => {
+      const u = (j + .5) / n, x = sync ? (h.x + u * h.w) / W : u;
+      return toHex(strip[Math.max(0, Math.min(N - 1, Math.round(x * (N - 1))))].map(v => Math.min(255, v) * k * zb));
+    });
+    if (h.k === 'ram') out.ram = out.ram.map((a, i) => i < (S.sticks || 0) ? fill(a.length || 8) : a);
+    else if (h.k === 'gpu') { out.gpu = fill(R.gpu.length || +cv('layout', 'gpu_leds', 8)); if (R.board) out.board = out.gpu[out.gpu.length - 1]; }
+    else if (h.k === 'nano') out.nano[h.slot - 1] = fill((R.nano[h.slot - 1] || []).length || ((nanoCtls().find(n => n.slot === h.slot) || {}).panels || []).length || 1);
+    else if (h.k === 'bulb') out.bulbs[h.i] = fill(1)[0];
+    else { const d = S.ext.devs[h.i]; out.ext[h.i] = fill((R.ext[h.i] || []).length || (d.per_led ? Math.min(d.leds || 1, 60) : Math.max(1, d.leds || 1))); }
+  }
+  return out;
+}
+// every LED a step of the way from what it shows to what it should
+function tryBlend(a, b, k) {
+  const one = (x, y) => !y || !x || k >= 1 ? y : toHex(mix(hex2rgb(x), hex2rgb(y), k)), arr = (x, y) => Array.from(y, (c, i) => one((x || [])[i], c));
+  const map = (x, y) => Object.fromEntries(Object.entries(y).map(([i, v]) => [i, arr(x[i], v)]));
+  return { ram: b.ram.map((v, i) => arr(a.ram[i], v)), gpu: arr(a.gpu, b.gpu), board: one(a.board, b.board), bulbs: arr(a.bulbs, b.bulbs), nano: map(a.nano, b.nano), ext: map(a.ext, b.ext) };
+}
+function tryFrame(now) {
+  TRY.raf = 0;
+  if (tab !== 'home' || document.body.classList.contains('idle')) { TRY.end = 0; if (TRY.on) { TRY.on = null; updateHome(); } }
+  const calm = stillMotion(), more = TRY.on ? !calm : !calm && now < TRY.end;
+  if (more) TRY.raf = requestAnimationFrame(tryFrame);
+  if (more && now - TRY.last < 33) return;
+  TRY.last = now;
+  F = more || TRY.on ? tryBlend(F, TRY.on ? tryTarget(TRY.on, calm ? 3 : (now - ANIM.t0) / 1000) : TRY.real, calm ? 1 : .2) : TRY.real;
+  drawAll(); ambient();
+}
+function tryOn(b) {   // a tile of the row, or null: back to the real light
+  clearTimeout(TRY.wait);
+  const sp = b && !b.classList.contains('on') ? fxSpec(b) : null;
+  if (!sp && !TRY.on) return;
+  if (!TRY.on && !TRY.raf) TRY.real = F;
+  TRY.on = sp && Object.assign(sp, { name: b.querySelector('b').textContent });
+  TRY.end = performance.now() + 700;
+  updateHome();
+  if (!TRY.raf) tryFrame(performance.now());
 }
 
 // Background light: one colour per device group, brightness-weighted, with a little extra saturation so a
@@ -4391,11 +4089,11 @@ function buildDevices() {
         ${!pcDev(d) ? '' : `<label class="check"><input type="checkbox" class="dev-own" ${d.own ? 'checked' : ''}><span></span><em>${t('own')}</em></label>
           <p class="hint">${t('own.note.dev')}</p>`}
         <div class="dev-ev hidden" id="dev-ev-${d.id}"><b>${t('dev.ev')}</b><pre class="fans-log"></pre></div>
+        <div class="btn-row">${scr ? '' : `<button class="btn small dev-cal">${t('cal.btn')}</button>`}<button class="btn danger small dev-del">${t('dev.remove')}</button></div>
         </div></details>
         <div class="btn-row">${scr ? '' : `<button class="btn small dev-ident" title="${esc(t('dev.identify.title'))}"><span>${t('dev.identify')}</span></button>`}
         ${pcDev(d) ? `<button class="btn small dev-retry" title="${esc(t('dev.retry.t'))}" hidden>${t('dev.retry')}</button>` : `<button class="btn small dev-check">${t('dev.check')}</button>`}
-        ${scr ? '' : `<button class="btn small dev-cal">${t('cal.btn')}</button>`}
-        <button class="btn danger small dev-del">${t('dev.remove')}</button></div>
+        </div>
         <p class="hint dev-chk" id="dev-chk-${d.id}" aria-live="polite"></p>
       </div>`;
     grid.appendChild(el);
@@ -4481,7 +4179,7 @@ function catInfo(h) {
   if (d) {
     const b = brandOf(d.kind), k = kindTitle(d.kind), brand = b ? b[1] : k;
     // "WLED · WLED · 192.168.1.5" said the maker twice: the kind shows only when it adds something
-    return { where: pcDev(d) ? 'pc' : 'room', brand, model: [k.toLowerCase() === brand.toLowerCase() ? '' : k, d.host].filter(Boolean).join(' · '), type: d.type || (d.per_led ? 'strip' : 'bulb'), tip: devStatus(d),
+    return { where: pcDev(d) ? 'pc' : 'room', brand, model: k.toLowerCase() === brand.toLowerCase() ? '' : k, host: d.host || '', type: d.type || (d.per_led ? 'strip' : 'bulb'), tip: devStatus(d),
       state: zonesNeed(d) ? 'setup' : !d.enabled ? 'off' : d.own ? 'own' : d.held || d.covered ? 'linked' : d.pro && pro ? 'pro' :
         !d.online && d.kind === 'openrgb' && d.cap >= 4 ? 'nosup' : !d.online ? (d.fails === 0 ? 'connecting' : 'offline') : 'on' };
   }
@@ -4489,7 +4187,7 @@ function catInfo(h) {
   if (h.k === 'ram') x = { where: 'pc', brand: 'ENE', model: `${S.sticks} ${t('chip.pcs')}`, type: 'ram', state: !L('ram_enabled') ? 'off' : S.ram_own ? 'own' : 'on' };
   else if (h.k === 'gpu') x = { where: 'pc', brand: 'MSI', model: '', type: 'board', state: !L('gpu_enabled') ? 'off' : S.msi_own ? 'own' : 'on' };
   else if (h.k === 'nano') { const n = nanoCtls().find(c => c.slot === h.slot) || {}; x = { where: 'room', brand: 'Nanoleaf', model: n.model || '', type: 'panels', state: !L(nanoKey(h.slot)) ? 'off' : pro ? 'pro' : !n.online ? 'offline' : 'on' }; }
-  else { const b = S.bulbs[h.i] || {}; x = { where: 'room', brand: 'AiDot', model: b.ip || '', type: bulbType(h.i), state: !(L('lights_enabled') && L(`light${h.i + 1}_enabled`)) ? 'off' : pro ? 'pro' : !b.online ? 'offline' : 'on' }; }
+  else { const b = S.bulbs[h.i] || {}; x = { where: 'room', brand: 'AiDot', model: '', host: b.ip || '', type: bulbType(h.i), state: !(L('lights_enabled') && L(`light${h.i + 1}_enabled`)) ? 'off' : pro ? 'pro' : !b.online ? 'offline' : 'on' }; }
   x.tip = t('cat.st.' + x.state);
   return x;
 }
@@ -4516,26 +4214,23 @@ function buildCatalog(fresh) {
   $$('#cat-view button').forEach(b => { b.classList.toggle('on', b.dataset.v === CAT.view); b.setAttribute('aria-pressed', b.dataset.v === CAT.view); });
   const list = CAT.view === 'list', q = CAT.q.trim().toLowerCase();
   CATV = items.filter(x => (!CAT.where || x.where === CAT.where) && (!CAT.brand || x.brand === CAT.brand) && (!CAT.type || x.type === CAT.type) &&
-    (!CAT.state || x.state === CAT.state) && (!q || `${x.name} ${x.brand} ${x.model}`.toLowerCase().includes(q)));
+    (!CAT.state || x.state === CAT.state) && (!q || `${x.name} ${x.brand} ${x.model} ${x.host || ''}`.toLowerCase().includes(q)));
   $('#cat-none').classList.toggle('hidden', items.length > 0);
   $('#cat-nores').classList.toggle('hidden', !items.length || CATV.length > 0);
   $('#cat-nores-t').textContent = t('cat.nores.t', items.length);
-  $('#cat-count').textContent = items.length ? t('cat.count', CATV.length, items.length) : '';
+  $('#cat-count').textContent = CATV.length !== items.length ? t('cat.count', CATV.length, items.length) : '';
+  const nf = ['brand', 'type', 'state'].filter(k => CAT[k]).length, fb = $('#cat-filter');
+  $('#cat-more').classList.toggle('hidden', !CAT.more && !nf);   // a filter that is on is never out of sight
+  fb.setAttribute('aria-expanded', !!(CAT.more || nf)); fb.querySelector('b').textContent = nf || '';
   $('#pc-tools').classList.toggle('hidden', CAT.where === 'room');
   const html = CATV.map(x => {
     const p = devicePower(x), own = catOwn(x.zone), br = list && x.zone && zoneCaps(x.zone).kind !== 'onoff';
-    const hint = x.state === 'setup' ? `<p class="cat-hint">${esc(t('zones.need'))}</p><button class="btn small primary cat-fix" type="button"><span>${esc(t('cat.fix'))}</span></button>`
-      : x.state === 'offline' ? `<button class="btn small ghost" type="button" data-help="offline"><span>${esc(t('help.open'))}</span></button>`
-      : x.state === 'nosup' ? `<button class="btn small ghost" type="button" data-help="orgb"><span>${esc(t('help.open'))}</span></button>`
-      : x.state === 'pro' ? `<button class="btn small ghost cat-pro" type="button"><span>${esc(t('pro.lock.key'))}</span></button>` : '';
     return `<div class="cat-tile" data-key="${x.key}" data-st="${x.state}">
-      <button type="button" class="cat-open" aria-label="${esc(t('cat.open', x.name))}"><canvas class="live" id="cat-live-${x.key}" data-h="${list ? 26 : 58}" aria-hidden="true"></canvas>
-        <span class="cat-name" id="cat-n-${x.key}" title="${esc(x.name)}">${esc(x.name)}</span><span class="cat-model" title="${esc([x.brand, x.model].filter(Boolean).join(' · '))}">${esc([x.brand, x.model].filter(Boolean).join(' · '))}</span></button>
-      <div class="cat-row"><span class="cat-st st-${x.state}" title="${esc(x.tip)}">${esc(t('cat.st.' + x.state))}</span>
-        ${br ? `<input type="range" class="range cat-br" min="${zoneCaps(x.zone).kind === 'white' ? 3 : 1}" max="100" aria-label="${esc(t('cat.bright', x.name))}">` : ''}
-        ${p ? `<label class="switch"><input type="checkbox" class="cat-pw" role="switch" aria-labelledby="cat-n-${x.key}" ${p.on ? 'checked' : ''}><span></span></label>` : ''}</div>
-      ${own === null ? '' : `<div class="cat-row"><span class="cat-own${own ? ' on' : ''}">${esc(t(own ? 'cat.own' : 'cat.global'))}</span>${own ? `<button class="btn small ghost cat-revert" type="button"><span>${esc(t('cat.revert'))}</span></button>` : ''}</div>`}
-      ${hint ? `<div class="cat-row">${hint}</div>` : ''}</div>`;
+      <button type="button" class="cat-open" aria-label="${esc(t('cat.open', x.name) + (own ? ' · ' + t('cat.own') : ''))}"><canvas class="live" id="cat-live-${x.key}" data-h="${list ? 26 : 58}" aria-hidden="true"></canvas>
+        <span class="cat-nm"><span class="cat-name" id="cat-n-${x.key}" title="${esc(x.name)}">${esc(x.name)}</span>${own ? `<i class="cat-own on" title="${esc(t('cat.own'))}"></i>` : ''}</span>
+        ${x.state === 'on' ? `<span class="cat-model" title="${esc([x.brand, x.model, x.host].filter(Boolean).join(' · '))}">${esc([x.brand, x.model].filter(Boolean).join(' · '))}</span>` : `<span class="cat-model cat-st st-${x.state}" title="${esc([t('cat.st.' + x.state), x.tip].filter(Boolean).join(' · '))}">${esc(t(x.state === 'offline' ? 'hero.offline' : 'cat.st.' + x.state))}</span>`}</button>
+      <div class="cat-row cat-ctl">${br ? `<input type="range" class="range cat-br" min="${zoneCaps(x.zone).kind === 'white' ? 3 : 1}" max="100" aria-label="${esc(t('cat.bright', x.name))}">` : ''}
+        ${p ? `<label class="switch"><input type="checkbox" class="cat-pw" role="switch" aria-labelledby="cat-n-${x.key}" ${p.on ? 'checked' : ''}><span></span></label>` : ''}</div></div>`;
   }).join('');
   const g = $('#cat-grid');
   g.classList.toggle('list', list);
@@ -4560,9 +4255,7 @@ const catItem = el => { const k = el.closest('.cat-tile')?.dataset.key; return C
 $('#cat-grid').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const h = catItem(b); if (!h) return;
-  if (b.matches('.cat-open, .cat-fix')) { const r = b.getBoundingClientRect(); openSheet(h, r.left + r.width / 2, r.top + r.height / 2); }
-  else if (b.matches('.cat-revert')) { setCfg(h.zone, 'effect', ''); setCfg(h.zone, 'mode', 'effect'); renderZones(); renderOwnList(); buildCatalog(); }   // the inheritance only: its own colours stay saved
-  else if (b.matches('.cat-pro')) proGoKey();
+  if (b.matches('.cat-open')) { const r = b.getBoundingClientRect(); openSheet(h, r.left + r.width / 2, r.top + r.height / 2); }
 });
 $('#cat-grid').addEventListener('change', e => {
   const h = catItem(e.target); if (!h) return;
@@ -4571,6 +4264,7 @@ $('#cat-grid').addEventListener('change', e => {
 });
 $('#cat-grid').addEventListener('input', e => { if (!e.target.matches('.cat-br')) return; const h = catItem(e.target); if (h) { fill(e.target); setCfgSoon(h.zone, 'brightness', e.target.value); } });
 $$('#cat-view button').forEach(b => b.addEventListener('click', () => { CAT.view = b.dataset.v; saveCat(); buildCatalog(); }));
+$('#cat-filter').addEventListener('click', () => { const open = $('#cat-more').classList.contains('hidden'); if (!open) Object.assign(CAT, { brand: '', type: '', state: '' }); CAT.more = open; buildCatalog(); });   // folded: its filters go too
 $('#cat-q').value = CAT.q;
 $('#cat-q').addEventListener('input', e => { CAT.q = e.target.value; saveCat(); buildCatalog(); });
 $$('#cat-where button').forEach(b => b.addEventListener('click', () => { CAT.where = b.dataset.v; saveCat(); buildCatalog(); }));
@@ -4580,7 +4274,7 @@ $('#cat-add').addEventListener('click', () => go('add'));
 $('#cat-find').addEventListener('click', () => { go('add'); S.ext.scanning = 1; updateDevices(); send({ cmd: 'scan' }); });
 // ---- undo the last change (Ctrl+Z, or the button that shows for a few seconds after one): a setting, the effect or the
 // brightness. The core then sends its whole state again, so every control shows the value back.
-const UNDO = [], UNDO_SKIP = /^(general\.(seen_version|notes_seen|welcome|unlocked|recent|guide)|community\..*)$/;
+const UNDO = [], UNDO_SKIP = /^(general\.(seen_version|notes_seen|welcome|recent|guide)|community\..*)$/;
 // One entry is one action: everything written while one event is handled (a group's look on all its devices,
 // a device moved between groups) goes back together; each change keeps the value it replaced.
 let undoing = false, undoHide = 0, undoCur = null;
@@ -5268,7 +4962,9 @@ function updateConflicts() {
   const C = S.cf || {}, a = C.a || [], stop = cfList('stop'), leave = cfList('leave'), n = a.filter(x => x.run).length;
   $('#cf-card').classList.toggle('hidden', !a.length);
   $('#cf-status').textContent = n ? t('cf.st.run', n) : t('cf.st.idle');
-  const html = a.map(x => {
+  const open = $$('#cf-list details[open]').map(d => d.dataset.d);   // what the user unfolded stays so when the list is drawn anew
+  const fold = (id, name, body) => `<details class="cf-more" data-d="${esc(id)}"${open.includes(id) ? ' open' : ''}><summary>${name}</summary>${body}</details>`;
+  const now = x => x.run || x.fail || x.bad || C.busy === x.id || !!cfDev(x), row = x => {
     const left = leave.includes(x.id), busy = C.busy === x.id, dev = cfDev(x);
     const st = busy ? t('cf.busy') : x.fail === 2 ? t('cf.fail') : x.fail ? t('cf.fail.soft') : x.run ? t(left ? 'cf.left' : 'cf.run') : t('cf.inst');
     const sub = [st, x.cool && t('cf.cool'), x.bad && t('cf.bad'), dev && t('cf.dev.' + dev)].filter(Boolean).join(' · ');
@@ -5276,11 +4972,13 @@ function updateConflicts() {
     const auto = x.cool || left;   // cooling: not closed by a rule; left to it: the user chose so
     return `<div class="found-row" data-id="${esc(x.id)}"><span class="kind">${t('cf.w.' + x.w)}</span>
     <div class="what"><b>${esc(x.name)}</b><small>${esc(sub)}</small></div>
-    <span class="added cf-act pc-only">${x.run && !busy && !left ? btn('leave', ' ghost', 'cf.leave.t') + btn('close', '', 'cf.close.t') + btn('end', ' ghost', 'cf.end.t') : ''}
-      ${left ? btn('unleave', ' ghost') : ''}
+    <span class="added cf-act pc-only">${x.run && !busy && !left ? btn('leave', ' ghost', 'cf.leave.t') + btn('close', '', 'cf.close.t') + (x.fail ? btn('end', ' ghost', 'cf.end.t') : '') : ''}${left ? btn('unleave', ' ghost') : ''}
+      ${fold(x.id, t('cf.more'), `<div class="btn-row">${x.run && !busy && !left && !x.fail ? btn('end', ' ghost', 'cf.end.t') : ''}
       <label class="check" title="${esc(t(x.cool ? 'cf.auto.cool' : left ? 'cf.auto.left' : 'cf.auto.t'))}"><input type="checkbox" data-act="auto"${stop.includes(x.id) && !auto ? ' checked' : ''}${auto ? ' disabled' : ''}><span></span><em>${t(x.cool && stop.includes(x.id) ? 'cf.auto.paused' : 'cf.auto')}</em></label>
-      ${x.inst ? btn('del', ' ghost', 'cf.del.t') : ''}</span></div>`;
-  }).join('');
+      ${x.inst ? btn('del', ' ghost', 'cf.del.t') : ''}</div>`)}</span></div>`;
+  };
+  const idle = a.filter(x => !now(x));
+  const html = a.filter(now).map(row).join('') + (idle.length ? fold('idle', t('cf.idle', idle.length), idle.map(row).join('')) : '');
   const list = $('#cf-list');
   if (list.dataset.html !== html) { list.dataset.html = html; list.innerHTML = html; }
 }
@@ -5370,6 +5068,15 @@ function hwRoute(it) {
   return Object.assign({ cls: 'off', text: t('hw.orgb.nothing') }, it.id ? { act: 'ask' } : {});
 }
 let orgbFetched = false;
+// this PC's hardware and the other programs are one line under the tiles: what it says when folded, open by itself only
+// while haku lights nothing of this PC yet
+let pctAuto = 0;
+function updatePcTools(need, lit) {
+  const run = ((S.cf || {}).a || []).filter(x => x.run).length, p = $('#pc-tools');
+  $('#pct-st').textContent = [need && t('pct.need', need), run && t('pct.run', run)].filter(Boolean).join(' · ');
+  p.classList.toggle('need', !!need);
+  if (!pctAuto && (S.hw || {}).done) { pctAuto = 1; if (!lit) p.open = true; }
+}
 function updateHw() {
   const H = S.hw || { busy: 0, done: 0, items: [] }, items = H.items || [];
   const routes = items.map(hwRoute);
@@ -5391,6 +5098,7 @@ function updateHw() {
   const top = (fold ? need : ix).map(row).join(''), rest = fold ? ix.filter(i => routes[i].cls !== 'warn').map(row).join('') : '';
   const more = $('#hw-more'), card = $('.hw-card');
   more.classList.toggle('hidden', !rest);
+  updatePcTools(routes.filter(r => r.cls === 'warn').length, lit);
   more.querySelector('summary').textContent = t('hw.all', items.length - need.length);
   if (card.dataset.html === top + rest) return;
   card.dataset.html = top + rest; $('#hw-list').innerHTML = top; $('#hw-rest').innerHTML = rest;
@@ -5437,9 +5145,11 @@ function updateDevices() {
   btn.querySelector('span').textContent = E.scanning ? t('dev.scanning') : t('dev.scan');
   $('#scan-status').textContent = E.scanning ? t('dev.scanning.note') : E.found.length ? t('dev.found', E.found.length) : t('dev.scan.note');
   const list = $('#found-list');
-  const html = E.found.map((f, i) => `<div class="found-row"><span class="kind">${esc(f.title)}</span>
+  const inn = E.found.filter(f => f.added);
+  const html = E.found.map((f, i) => f.added ? '' : `<div class="found-row"><span class="kind">${esc(f.title)}</span>
       <div class="what"><b>${esc(f.name || f.title)}</b><small>${esc(f.host)}${f.sub >= 0 && f.kind === 'openrgb' ? ' · #' + f.sub % 1000 : ''}${f.leds ? ' · ' + t((S.ext.kinds.find(k => k.kind === f.kind) || {}).per_led ? 'dev.leds' : 'dev.lights', f.leds) : ''}${f.info ? ' · ' + esc(f.info) : ''}</small></div>
-      ${f.added ? `<span class="added">${t('dev.added')}</span>` : f.clash ? `<span class="added">${t(f.sub >= 1000 ? 'dev.clash.part' : 'dev.clash.whole')}</span>` : `<button class="btn small" data-found="${i}">${t('dev.add')}</button>`}</div>`).join('');
+      ${f.clash ? `<span class="added">${t(f.sub >= 1000 ? 'dev.clash.part' : 'dev.clash.whole')}</span>` : `<button class="btn small" data-found="${i}">${t('dev.add')}</button>`}</div>`).join('')
+    + (inn.length ? `<p class="hint">${t('dev.inn')}: ${esc(inn.map(f => f.name || f.title).join(', '))}</p>` : '');
   if (list.dataset.html !== html) {
     list.dataset.html = html; list.innerHTML = html;
     list.querySelectorAll('[data-found]').forEach(b => b.addEventListener('click', () => {
@@ -5474,50 +5184,22 @@ $('#man-add').addEventListener('click', () => {
 });
 
 // ---- first-start wizard ([general] welcome=1 in a freshly created settings file)
-let wzStep = 0, wzShown = false;
+let wzShown = false;
 function wizard(show) {
   $('#wizard').classList.toggle('hidden', !show);
-  if (show) { wzShown = true; wzGo(0); }
-}
-function wzGo(n) {
-  wzStep = Math.max(0, Math.min(2, n));
-  $$('.wz-step').forEach(s => s.classList.toggle('on', +s.dataset.step === wzStep));
-  $$('#wz-dots i').forEach((d, i) => d.classList.toggle('on', i <= wzStep));
-  $('#wz-back').classList.toggle('hidden', wzStep === 0);
-  $('#wz-next span').textContent = t(wzStep === 2 ? 'wz.finish' : 'wz.next');
-  if (wzStep === 1 && !S.ext.found.length && !S.ext.scanning) { S.ext.scanning = 1; send({ cmd: 'scan' }); }
-  updateWizard();
+  if (show) { wzShown = true; updateWizard(); $('#wz-next').focus(); }
 }
 function updateWizard() {
   if ($('#wizard').classList.contains('hidden')) return;
   $$('#wz-lang button').forEach(b => b.classList.toggle('on', b.dataset.v === LANG));
-  const nL = nanoCtls();
-  $('#wz-nano').textContent = nL.length ? t('wz.nano.on', nL.map(c => c.name || c.ip).join(', ')) : S.nano.pair ? '' : t('wz.nano.off');
-  const E = S.ext;
-  $('#wz-scan').disabled = !!E.scanning;
-  $('#wz-scan span').textContent = E.scanning ? t('dev.scanning') : t('dev.scan');
-  $('#wz-scan-st').textContent = E.scanning ? t('dev.scanning.note') : E.found.length ? t('dev.found', E.found.length) : '';
-  const html = E.found.map((f, i) => `<div class="found-row"><span class="kind">${esc(f.title)}</span>
-      <div class="what"><b>${esc(f.name || f.title)}</b><small>${esc(f.host)}${f.info ? ' · ' + esc(f.info) : ''}</small></div>
-      ${f.added ? `<span class="added">${t('dev.added')}</span>` : f.clash ? `<span class="added">${t(f.sub >= 1000 ? 'dev.clash.part' : 'dev.clash.whole')}</span>` : `<button class="btn small" data-wzf="${i}">${t('dev.add')}</button>`}</div>`).join('');
-  const box = $('#wz-found');
-  if (box.dataset.html !== html) {
-    box.dataset.html = html; box.innerHTML = html;
-    box.querySelectorAll('[data-wzf]').forEach(b => b.addEventListener('click', () => {
-      const f = E.found[+b.dataset.wzf]; b.disabled = true;
-      send({ cmd: 'dev_add', kind: f.kind, host: f.host, sub: f.sub, name: f.name || f.title, leds: 0 });
-    }));
-  }
   const a = $('#wz-autostart'); a.checked = S.autostart === 1; a.disabled = S.autostart < 0;
 }
-$('#wz-back').addEventListener('click', () => wzGo(wzStep - 1));
 $('#wz-next').addEventListener('click', () => {
-  if (wzStep < 2) return wzGo(wzStep + 1);
-  setCfg('general', 'welcome', 0);
-  if (!gdStep()) setCfg('general', 'guide', 'dev');   // a new install: the guide on Home takes it from here
-  wizard(false); updateGuide();
+  setCfg('general', 'welcome', 0); wizard(false);
+  showTab('home');   // the guide is there, whatever page was open last
+  if (gdStep()) return;
+  setCfg('general', 'guide', 'dev'); GUIDE.focus = 1; gdScan();
 });
-$('#wz-scan').addEventListener('click', () => { S.ext.scanning = 1; updateWizard(); send({ cmd: 'scan' }); });
 $('#wz-autostart').addEventListener('change', e => send({ cmd: 'autostart', v: e.target.checked ? 1 : 0 }));
 $$('#wz-lang button').forEach(b => b.addEventListener('click', () => $$('#lang button').find(x => x.dataset.v === b.dataset.v).click()));
 
@@ -5525,43 +5207,7 @@ $$('#wz-lang button').forEach(b => b.addEventListener('click', () => $$('#lang b
 $('#autostart').addEventListener('change', e => send({ cmd: 'autostart', v: e.target.checked ? 1 : 0 }));
 $$('#ui-motion button').forEach(b => b.addEventListener('click', () => { setCfg('general', 'ui_motion', b.dataset.v); updateSettings(); }));
 function setTheme(v) { setCfg('general', 'theme', v); applyTheme(); send({ cmd: 'theme', v }); drawAll(); }
-$$('#theme button').forEach(b => b.addEventListener('click', () => { sceneStop(false); setTheme(b.dataset.v); }));   // a scene still running must not bring its theme back
-// the code field stays folded behind a small "Code" until asked for; empty and left (or Esc), it folds back
-function codeShow(on) {
-  $('#code').classList.toggle('hidden', !on); $('#code-open').classList.toggle('hidden', on);
-  $('#code-open').setAttribute('aria-expanded', on);
-  if (on) $('#code-in').focus();
-}
-$('#code-open').addEventListener('click', () => codeShow(true));
-$('#code-in').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); $('#code-in').value = ''; codeShow(false); $('#code-open').focus(); } });
-$('#code').addEventListener('focusout', () => setTimeout(() => { if (!$('#code').contains(document.activeElement) && !$('#code-in').value.trim()) codeShow(false); }, 0));   // after the burst has measured it
-// the code field: a right code opens its theme and switches to it (with a little burst), a wrong one shakes
-$('#code').addEventListener('submit', e => {
-  e.preventDefault();
-  const inp = $('#code-in'), th = CODES[codeHash(inp.value.trim().toLowerCase())];
-  inp.classList.remove('bad', 'ok'); void inp.offsetWidth;
-  if (!th) { if (inp.value.trim()) inp.classList.add('bad'); return; }
-  if (!unlocked().includes(th)) setCfg('general', 'unlocked', unlocked().concat(th).join(','));
-  inp.value = ''; inp.classList.add('ok'); inp.blur();
-  if (th === 'verity') { verityArrives(); return; }
-  if (th === 'kyoka') { kyokaArrives(); return; }
-  if (th === 'akapzz') { akapzzArrives(); return; }
-  setTheme(th);
-  if (!document.body.classList.contains('calm')) burst($('#code'), ['✨', '💖', '⭐', '💜', '🌈', '💫']);
-});
-function burst(at, bits) {
-  const r = at.getBoundingClientRect();
-  for (let i = 0; i < 28; i++) {
-    const s = document.createElement('span');
-    s.className = 'burst'; s.textContent = bits[i % bits.length];
-    const a = Math.random() * Math.PI * 2, d = 60 + Math.random() * 140;
-    s.style.left = r.left + r.width / 2 + 'px'; s.style.top = r.top + r.height / 2 + 'px';
-    s.style.setProperty('--dx', Math.cos(a) * d + 'px'); s.style.setProperty('--dy', Math.sin(a) * d - 40 + 'px');
-    s.style.setProperty('--rot', (Math.random() * 720 - 360) + 'deg');
-    document.body.appendChild(s);
-    setTimeout(() => s.remove(), 1300);
-  }
-}
+$$('#theme button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.v)));
 $('#hotspot-auto').addEventListener('change', e => setCfg('hotspot', 'auto', e.target.checked ? 1 : 0));
 $('#fps').addEventListener('input', e => { $('#fps-val').textContent = e.target.value; setCfgSoon('general', 'fps', e.target.value); });
 $$('[data-open]').forEach(b => b.addEventListener('click', () => send({ cmd: 'open', what: b.dataset.open })));
@@ -6036,303 +5682,6 @@ $('#ai-setup').addEventListener('click', aiSetup);
 $('#mood-setup').addEventListener('click', aiSetup);
 $('#ai-demand').addEventListener('change', e => send({ cmd: 'ai_on_demand', v: e.target.checked ? '1' : '0' }));
 
-// ---- voice control (haku Pro): speech recognised on this PC by whisper.cpp (set up from here), understood by the local model
-const VOICE_BUSY = [1, 2, 3, 4];
-function updateVoice() {
-  const V = S.voice, card = $('#voice-card');
-  updateTalk();
-  card.classList.toggle('hidden', !V);   // (the open build has no voice control)
-  $$('[data-hk^="voice"]').forEach(b => b.parentElement.classList.toggle('hidden', !V));
-  if (!V) return;
-  const locked = !!(S.pro && !S.pro.on), st = V.setup || 0, busy = VOICE_BUSY.includes(st), A = S.ollama || {};
-  $('#voice-badge').textContent = 'Pro'; $('#voice-badge').classList.toggle('on', !locked);
-  const msg = locked ? t('ha.pro') : busy ? t('voice.st.' + st, V.pct || 0) : st === 6 ? t('voice.serr.' + V.serr) :
-    !V.ready ? t('voice.none') : V.state === 1 ? t('voice.listening') : V.state === 2 ? t('voice.thinking') :
-    V.err ? t('voice.err.' + V.err) : !A.exe ? t('voice.err.noollama') : !A.model ? t('voice.err.nomodel') :
-    V.mic && V.wake ? t('voice.waiting') : t('voice.ready');
-  const s = $('#voice-status'); s.textContent = msg;
-  s.classList.toggle('bad', !locked && (st === 6 || !!V.ready && !V.state && !!V.err && V.err !== 'unknown'));
-  const bar = $('#voice-bar'), known = st === 1 || st === 4;
-  bar.classList.toggle('hidden', !busy || locked);
-  bar.classList.toggle('busy', busy && !known);
-  bar.firstElementChild.style.width = known ? (V.pct || 0) + '%' : '';
-  const b = $('#voice-setup');
-  b.classList.toggle('hidden', locked || !!V.ready && st !== 6);
-  b.disabled = busy;
-  b.querySelector('span').textContent = st === 6 ? t('ai.retry') : t('voice.go');
-  const l = $('#voice-listen');
-  l.classList.toggle('hidden', locked || !V.ready);
-  l.disabled = V.state === 2;
-  l.classList.toggle('primary', V.state === 1);
-  // what was heard last, and what came of it (the core keeps only the last command)
-  const r = V.did ? t('voice.did.' + V.did, V.arg) : '';
-  $('#voice-said').textContent = locked || !V.heard ? '' : t('voice.heard', V.heard) + (r ? ' → ' + r : '');
-  const w = $('#voice-wake'); w.checked = cv('voice', 'wake', '0') === '1'; w.disabled = locked || !V.ready;
-  const sel = $('#voice-lang'), langs = [['', t('voice.lang.auto')], ['en', 'English'], ['ru', 'Русский'], ['fr', 'Français']];
-  if (sel.options.length !== langs.length || sel.options[0].text !== langs[0][1])
-    sel.innerHTML = langs.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
-  if (document.activeElement !== sel) sel.value = V.lang || '';
-  sel.disabled = locked;
-}
-$('#voice-setup').addEventListener('click', () => { S.voice = { ...(S.voice || {}), setup: 1, pct: 0, serr: '' }; updateVoice(); send({ cmd: 'voice_setup' }); });
-$('#voice-listen').addEventListener('click', () => send({ cmd: 'voice_listen' }));
-$('#voice-wake').addEventListener('change', e => { setCfg('voice', 'wake', e.target.checked ? '1' : '0'); updateVoice(); });
-$('#voice-lang').addEventListener('change', e => setCfg('voice', 'lang', e.target.value));
-
-// ---- the logo as a push-to-talk button (haku Pro voice): held down it listens, let go the command goes. While a
-// command is listened for, waves in the lights' colours follow the microphone (vlevel, 20 a second from ui_web.cpp); the
-// press itself ripples through the logo like a drop falling into water
-const WV = { held: false, lvl: 0, amp: 0, raf: 0, on: false, rings: [], last: 0, pc: 0 };
-function updateTalk() {
-  const V = S.voice, lg = $('#logo'), br = $('#brand');
-  const talk = !!V && !(S.pro && !S.pro.on) && !!V.ready && !VOICE_BUSY.includes(V.setup || 0);
-  br.classList.toggle('talk', talk);
-  if (talk) {
-    lg.setAttribute('role', 'button'); lg.tabIndex = 0; lg.removeAttribute('aria-hidden');
-    lg.setAttribute('aria-label', t('voice.hold')); lg.title = t('voice.hold');
-  } else {
-    ['role', 'tabindex', 'aria-label', 'title'].forEach(a => lg.removeAttribute(a)); lg.setAttribute('aria-hidden', 'true');
-    // held when voice went (Pro off, a setup): the core lets go too, or it records on for its 8 s and runs what it heard
-    if (WV.held) { WV.held = false; send({ cmd: 'voice_hold', on: 0 }); }
-  }
-  const listen = talk && (V.state === 1 || WV.held), think = talk && V.state === 2 && !WV.held;
-  const op = (br.classList.contains('listen') || br.classList.contains('think')) && !listen && !think ? getComputedStyle(lg).opacity : '';
-  br.classList.toggle('listen', listen);
-  br.classList.toggle('think', think);
-  // the pulse stopped half-way: back to full from where it was (the logo's transition), not a jump
-  if (op) { lg.style.opacity = op; getComputedStyle(lg).opacity; lg.style.opacity = ''; }
-  WV.on = listen;
-  if ((listen || WV.drop) && !WV.raf) WV.raf = requestAnimationFrame(wavesDraw);
-}
-function voiceHold(on) {
-  if (WV.held === on || on && (!$('#brand').classList.contains('talk') || S.voice.state === 2)) return;
-  WV.held = on; if (on) WV.lvl = 0;
-  if (on && !stillMotion()) { WV.drop = { t0: performance.now(), x: WV.px ?? .5, y: WV.py ?? .55 }; WV.px = WV.py = undefined; }
-  send({ cmd: 'voice_hold', on: on ? 1 : 0 });
-  updateTalk();
-}
-const wavesLevel = l => { WV.lvl = Math.max(0, Math.min(100, +l || 0)) / 100; };
-// squared distances to the nearest 0 along one line (Felzenszwalb's lower envelope of parabolas), in place
-function edt1(f, n, v, z, d) {
-  let k = 0; v[0] = 0; z[0] = -1e30; z[1] = 1e30;
-  for (let q = 1; q < n; q++) {
-    let s;
-    while ((s = (f[q] + q * q - f[v[k]] - v[k] * v[k]) / (2 * q - 2 * v[k])) <= z[k]) k--;
-    v[++k] = q; z[k] = s; z[k + 1] = 1e30;
-  }
-  for (let q = 0, j = 0; q < n; q++) { while (z[j + 1] < q) j++; d[q] = (q - v[j]) * (q - v[j]) + f[v[j]]; }
-  for (let q = 0; q < n; q++) f[q] = d[q];
-}
-// what the rings are drawn from, in CSS px over the waves canvas: how far each point is from the logo's outer shape
-// (the blurred wordmark cut low, so it sits just outside the letters, every hole in it filled) and its angle round the
-// logo's centre. Made once per layout
-function wavesField(gw, gh, lx, ly, lw) {
-  const key = [gw, gh, lx, ly, lw].join();
-  if (WV.field && WV.field.key === key) return WV.field;
-  if (!WV.img) { WV.img = new Image(); WV.img.onload = () => { WV.img.ok = 1; }; WV.img.src = 'haku.svg'; }
-  if (!WV.img.ok) return null;
-  const n = gw * gh, cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
-  const x = cv.getContext('2d', { willReadFrequently: true });
-  x.filter = `blur(${Math.max(1, lw * .03)}px)`; x.drawImage(WV.img, lx, ly, lw, lw * 903 / 1540); x.filter = 'none';
-  const a = x.getImageData(0, 0, gw, gh).data, out = new Uint8Array(n), q = [];
-  for (let i = 0; i < gw; i++) q.push(i, n - gw + i);
-  for (let j = 0; j < gh; j++) q.push(j * gw, j * gw + gw - 1);
-  while (q.length) {   // the outside: flooded in from the border through what the logo does not cover
-    const i = q.pop();
-    if (out[i] || a[i * 4 + 3] > 40) continue;
-    out[i] = 1; const X = i % gw;
-    if (X > 0) q.push(i - 1); if (X < gw - 1) q.push(i + 1); if (i >= gw) q.push(i - gw); if (i < n - gw) q.push(i + gw);
-  }
-  const m = Math.max(gw, gh), f = new Float64Array(m), v = new Int32Array(m), z = new Float64Array(m + 1), t = new Float64Array(m);
-  const g = new Float64Array(n), d = new Float32Array(n), ab = new Uint8Array(n);
-  for (let i = 0; i < n; i++) g[i] = out[i] ? 1e20 : 0;
-  for (let X = 0; X < gw; X++) {
-    for (let j = 0; j < gh; j++) f[j] = g[j * gw + X];
-    edt1(f, gh, v, z, t);
-    for (let j = 0; j < gh; j++) g[j * gw + X] = f[j];
-  }
-  const cx = lx + lw / 2, cy = ly + lw * 903 / 1540 / 2;
-  for (let j = 0; j < gh; j++) {
-    for (let X = 0; X < gw; X++) f[X] = g[j * gw + X];
-    edt1(f, gw, v, z, t);
-    for (let X = 0; X < gw; X++) { const i = j * gw + X; d[i] = Math.sqrt(f[X]); ab[i] = (Math.atan2(j - cy, X - cx) / 6.2832 + 1) * 256 & 255; }
-  }
-  for (let it = 0; it < 2; it++) for (const [len, cnt, st, ls] of [[gw, gh, 1, gw], [gh, gw, gw, 1]]) {   // rounder: the distances box-blurred twice
-    for (let l = 0; l < cnt; l++) {
-      z[0] = 0;
-      for (let q = 0; q < len; q++) z[q + 1] = z[q] + d[l * ls + q * st];
-      for (let q = 0; q < len; q++) { const lo = Math.max(0, q - 7), hi = Math.min(len - 1, q + 7); d[l * ls + q * st] = (z[hi + 1] - z[lo]) / (hi - lo + 1); }
-    }
-  }
-  x.clearRect(0, 0, gw, gh);
-  return (WV.field = { key, gw, gh, d, ab, cv, x, img: x.createImageData(gw, gh) });
-}
-// Shazam-like, fluid: two translucent layers in the logo's outer shape spread out of it (each an even distance round it,
-// so never smaller than the logo, rounding as they grow), softly wavier the louder, all one colour that moves along the
-// palette with the loudness; a thin light rim and a glow round
-// each; the older (further out, under the newer) the fainter
-function wavesDraw() {
-  WV.raf = 0;
-  const cv2 = $('#waves'), r = cv2.getBoundingClientRect(), lr = $('#logo').getBoundingClientRect(), dpr = devicePixelRatio || 1;
-  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
-  if (!w || !h || !lr.width) { WV.drop = null; $('#brand').classList.remove('drop', 'warp'); return; }   // the side bar hidden (narrow window); updateTalk starts it again
-  if (cv2.width !== w || cv2.height !== h) { cv2.width = w; cv2.height = h; }
-  const c = cv2.getContext('2d'), still = stillMotion(), now = performance.now();
-  WV.amp += ((WV.on ? Math.max(.08, WV.lvl) : 0) - WV.amp) * (still ? 1 : .15);
-  let cols = effPal(S.effect || 'custom').map(hex2rgb).filter(([R, G, B]) => R + G + B > 90).slice(0, 6);
-  if (!cols.length) cols = [logoRgb()];
-  // one colour for every layer, so they show stacked: it moves along the palette with the loudness, slower than the size
-  WV.pc += ((WV.on ? WV.lvl : 0) - WV.pc) * (still ? 1 : .06);
-  const f = Math.min(1, WV.pc * 1.4) * (cols.length - 1), i0 = Math.floor(f), c1 = cols[i0], c2 = cols[Math.min(i0 + 1, cols.length - 1)];
-  const col = c1.map((v, i) => v + (c2[i] - v) * (f - i0)), lite = col.map(v => v + (255 - v) * .68);   // the rim: whitish, like neon
-  const LIFE = 2600, rings = WV.rings;
-  if (still) rings.length = 0;
-  else {
-    while (rings.length && now - rings[0].t0 > LIFE) rings.shift();
-    if (WV.on && now - WV.last > LIFE / 2) { WV.last = now; rings.push({ t0: now, s: Math.random() * 6.28 }); }
-  }
-  c.clearRect(0, 0, w, h);
-  const F = wavesField(Math.round(r.width), Math.round(r.height), Math.round(lr.left - r.left), Math.round(lr.top - r.top), Math.round(lr.width));
-  if (F) {
-    const L = (still ? (WV.amp > .01 ? [{ p: .25, s: 0 }] : []) : rings.map(q => ({ p: (now - q.t0) / LIFE, s: q.s }))).map(({ p, s }) => {
-      const e = 1 - Math.pow(1 - p, 2.2), A = (.6 + 3.4 * WV.amp) * (.5 + p), tab = new Float32Array(256), tt = still ? 0 : now;
-      for (let b = 0; b < 256; b++) { const th = b / 256 * 6.2832; tab[b] = A * (.75 * Math.sin(3 * th + s + tt * .0016) + .25 * Math.sin(5 * th - 1.3 * s - tt * .0026)); }
-      return { R: 5 + 44 * e, A, tab, a: Math.min(1, .75 * Math.pow(1 - p, 1.2) * Math.min(1, p / .06) * (.6 + .6 * WV.amp)) };
-    });
-    const D = F.d, AB = F.ab, o = F.img.data, far = L.reduce((m, q) => Math.max(m, q.R + q.A + 16), 0);
-    for (let i = 0, n = F.gw * F.gh; i < n; i++) {
-      const di = D[i], j = i * 4;
-      if (di > far) { o[j + 3] = 0; continue; }
-      let R = 0, G = 0, B = 0, al = 0;
-      for (const q of L) {   // oldest first: each newer layer over it; a translucent fill with a soft glow out of it, then a thin light rim
-        const e = q.R + q.tab[AB[i]] - di;
-        if (e < -16) continue;
-        let k = q.a * (.26 * Math.max(0, Math.min(1, e / .8 + .5)) + .22 * Math.exp(e < 0 ? e / 5 : -e / 1.5));
-        R += (col[0] - R) * k; G += (col[1] - G) * k; B += (col[2] - B) * k; al += (1 - al) * k;
-        k = q.a * .6 * Math.max(0, 1 - Math.abs(e - .3) / .9);
-        if (k > 0) { R += (lite[0] - R) * k; G += (lite[1] - G) * k; B += (lite[2] - B) * k; al += (1 - al) * k; }
-      }
-      if (al) { o[j] = R / al; o[j + 1] = G / al; o[j + 2] = B / al; }   // the sums are premultiplied
-      o[j + 3] = al * 255;
-    }
-    F.x.putImageData(F.img, 0, 0);
-    c.imageSmoothingQuality = 'high'; c.drawImage(F.cv, 0, 0, w, h);
-    wavesWarp(F, still ? [] : L, r, dpr);
-  }
-  if (WV.drop) wavesDrop(now, lr, dpr);
-  if (WV.on || rings.length || WV.drop) WV.raf = requestAnimationFrame(wavesDraw);
-  else { WV.amp = 0; c.clearRect(0, 0, w, h); }
-}
-// the "control" word and its line under the layers, seen through them as through glass: bent where an edge passes over
-// them and smeared along it. Drawn on a canvas in the word's place while there are layers, the word itself hidden
-function wavesWarp(F, L, r, dpr) {
-  const br = $('#brand'), wd = br.querySelector('.word'), cv = $('#warp');
-  if (!L.length) { br.classList.remove('warp'); return; }
-  const bb = br.getBoundingClientRect(), wb = wd.getBoundingClientRect(), cs = getComputedStyle(wd), lc = getComputedStyle(wd, '::after').backgroundColor;
-  const pad = 8, cw = Math.round(wb.width * dpr), ch = Math.round((wb.height + 2 * pad) * dpr);
-  const key = [cw, ch, wb.left - r.left, wb.top - r.top, cs.color, lc, cs.font, cs.letterSpacing].join();
-  if (!WV.wsrc || WV.wsrc.key !== key) {   // the word as it shows, once per layout and colour
-    cv.width = cw; cv.height = ch;
-    Object.assign(cv.style, { left: wb.left - bb.left + 'px', top: wb.top - bb.top - pad + 'px', width: wb.width + 'px', height: wb.height + 2 * pad + 'px' });
-    const x = cv.getContext('2d', { willReadFrequently: true }), rg = document.createRange(), tx = wd.textContent;
-    rg.selectNodeContents(wd); const tb = rg.getBoundingClientRect();
-    x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, wb.width, wb.height + 2 * pad);
-    x.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; x.letterSpacing = cs.letterSpacing; x.fillStyle = cs.color;
-    x.fillText(tx, tb.left - wb.left, tb.top - wb.top + pad + x.measureText(tx).fontBoundingBoxAscent);
-    const lx = tb.right - wb.left + (parseFloat(cs.columnGap) || 0);   // the line: the rest of the row after the gap, 1px, centred
-    x.fillStyle = lc; x.fillRect(lx, pad + (wb.height - 1) / 2, wb.width - lx, 1);
-    x.setTransform(1, 0, 0, 1, 0, 0);
-    WV.wsrc = { key, x, src: x.getImageData(0, 0, cw, ch).data, img: x.createImageData(cw, ch), ox: wb.left - r.left, oy: wb.top - pad - r.top };
-  }
-  br.classList.add('warp');
-  const { src, img, ox, oy } = WV.wsrc, o = img.data, D = F.d, AB = F.ab, gw = F.gw, gh = F.gh;
-  let sr, sg, sb, sa;
-  const tap = (sx, sy) => {   // bilinear, premultiplied
-    if (sx < 0 || sy < 0 || sx >= cw - 1 || sy >= ch - 1) return;
-    const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0;
-    for (const [k, wt] of [[(y0 * cw + x0) * 4, (1 - fx) * (1 - fy)], [(y0 * cw + x0 + 1) * 4, fx * (1 - fy)], [((y0 + 1) * cw + x0) * 4, (1 - fx) * fy], [((y0 + 1) * cw + x0 + 1) * 4, fx * fy]]) {
-      const a = src[k + 3] * wt; sr += src[k] * a; sg += src[k + 1] * a; sb += src[k + 2] * a; sa += a;
-    }
-  };
-  for (let y = 0; y < ch; y++) for (let X = 0; X < cw; X++) {
-    const j = (y * cw + X) * 4, px = ox + X / dpr, py = oy + y / dpr, x0 = px | 0, y0 = py | 0;
-    let s = 0, gx = 0, gy = 0;
-    if (x0 > 0 && y0 > 0 && x0 < gw - 2 && y0 < gh - 2) {
-      const i = y0 * gw + x0, fx = px - x0, fy = py - y0;
-      const di = (D[i] * (1 - fx) + D[i + 1] * fx) * (1 - fy) + (D[i + gw] * (1 - fx) + D[i + gw + 1] * fx) * fy;
-      gx = D[i + 1] - D[i - 1]; gy = D[i + gw] - D[i - gw];
-      const gl = Math.hypot(gx, gy) || 1; gx /= gl; gy /= gl;
-      for (const q of L) { const e = q.R + q.tab[AB[i]] - di; s += q.a * e * Math.exp(-e * e / 18); }   // a lens along each edge
-    }
-    if (Math.abs(s) < .02) { o[j] = src[j]; o[j + 1] = src[j + 1]; o[j + 2] = src[j + 2]; o[j + 3] = src[j + 3]; continue; }
-    const dx = gx * s * 2.6 * dpr, dy = gy * s * 2.6 * dpr, sp = Math.abs(s) * 1.6 * dpr;   // bent outwards, smeared along the bend
-    sr = sg = sb = sa = 0;
-    for (const t of [-1, -.5, 0, .5, 1]) tap(X - dx + gx * sp * t, y - dy + gy * sp * t);
-    if (sa) { o[j] = sr / sa; o[j + 1] = sg / sa; o[j + 2] = sb / sa; }
-    o[j + 3] = sa / 5;
-  }
-  WV.wsrc.x.putImageData(img, 0, 0);
-}
-// the logo's own colour (a gradient theme's: its text colour)
-function logoRgb() {
-  const m = getComputedStyle($('#logo')).backgroundColor.match(/[\d.]+/g) || [];
-  return m.length > 3 && +m[3] === 0 || m.length < 3 ? (getComputedStyle(document.body).color.match(/\d+/g) || [255, 255, 255]).slice(0, 3).map(Number) : m.slice(0, 3).map(Number);
-}
-// the logo's colour as it shows: the glint's layer keeps it a shade toward the background
-function dropRgb() {
-  const bg = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [0, 0, 0]).map(Number);
-  return logoRgb().map((v, i) => v + ((bg[i] ?? v) - v) * .16);
-}
-// a drop into water where the logo was pressed: rings run through the letters from there, bending them and catching the
-// light, and calm in a second. Drawn on a canvas over the logo, which is hidden meanwhile
-function wavesDrop(now, lr, dpr) {
-  const Q = WV.drop, br = $('#brand'), p = (now - Q.t0) / 1100;
-  if (p >= 1 || stillMotion()) { WV.drop = null; br.classList.remove('drop'); return; }
-  const Wp = Math.round(lr.width * dpr), pad = Math.round(Wp * .08), Hp = Math.round(Wp * 903 / 1540), cw = Wp + 2 * pad, ch = Hp + 2 * pad;
-  if (!WV.img || !WV.img.ok) return;
-  const cv = $('#drop');
-  if (Q.cw !== cw || Q.ch !== ch) {   // the letters' coverage at this size, once a drop
-    cv.width = cw; cv.height = ch;
-    const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.clearRect(0, 0, cw, ch); ctx.drawImage(WV.img, pad, pad, Wp, Hp);
-    const s = ctx.getImageData(0, 0, cw, ch).data, al = new Uint8Array(cw * ch);
-    for (let i = 0; i < al.length; i++) al[i] = s[i * 4 + 3];
-    const px = pad + Q.x * Wp, py = pad + Q.y * Hp;
-    Object.assign(Q, { cw, ch, al, px, py, ctx, img: ctx.createImageData(cw, ch), far: Math.hypot(Math.max(px, cw - px), Math.max(py, ch - py)) });
-  }
-  br.classList.add('drop');
-  const { al, px, py, img } = Q, o = img.data, [cr, cg, cb] = dropRgb(), lam = .22 * Wp, sg = 2 * (1.2 * lam) ** 2, kk = 6.2832 / lam;
-  // wide rings and a small lift: the steepest bend (amp * kk) stays near .3, the letters lean and never fold over
-  const Rf = p * Q.far, amp = .01 * Wp * Math.pow(1 - p, 1.5), band = 3.6 * lam;
-  for (let y = 0; y < ch; y++) for (let X = 0; X < cw; X++) {
-    const i = y * cw + X, j = i * 4, dx = X - px, dy = y - py, d = Math.hypot(dx, dy), u = d - Rf;
-    let a = al[i], sh = 0;
-    if (Math.abs(u) < band && d > .5) {
-      const env = Math.exp(-u * u / sg) * Math.min(1, d / lam), ph = u * kk, off = amp * env * Math.sin(ph);
-      const sx = Math.min(cw - 1.001, Math.max(0, X - dx / d * off)), sy = Math.min(ch - 1.001, Math.max(0, y - dy / d * off));
-      const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0, k = y0 * cw + x0;   // bilinear
-      a = (al[k] * (1 - fx) + al[k + 1] * fx) * (1 - fy) + (al[k + cw] * (1 - fx) + al[k + cw + 1] * fx) * fy;
-      sh = .2 * env * (1 - p) * Math.cos(ph);   // the crests catch the light, the troughs a shade
-    }
-    o[j] = sh > 0 ? cr + (255 - cr) * sh : cr * (1 + sh); o[j + 1] = sh > 0 ? cg + (255 - cg) * sh : cg * (1 + sh);
-    o[j + 2] = sh > 0 ? cb + (255 - cb) * sh : cb * (1 + sh); o[j + 3] = a;
-  }
-  Q.ctx.putImageData(img, 0, 0);
-}
-{
-  const lg = $('#logo'), up = () => voiceHold(false), key = e => e.key === ' ' || e.key === 'Enter';
-  lg.addEventListener('pointerdown', e => {
-    if (e.button || !$('#brand').classList.contains('talk')) return;
-    e.preventDefault(); try { lg.setPointerCapture(e.pointerId); } catch { }
-    WV.px = e.offsetX / lg.clientWidth; WV.py = e.offsetY / lg.clientHeight;   // where the drop falls
-    voiceHold(true);
-  });
-  ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'].forEach(n => lg.addEventListener(n, up));
-  lg.addEventListener('keydown', e => { if (key(e) && $('#brand').classList.contains('talk')) { e.preventDefault(); if (!e.repeat) voiceHold(true); } });
-  lg.addEventListener('keyup', e => { if (key(e)) up(); });
-  lg.addEventListener('contextmenu', e => { if ($('#brand').classList.contains('talk')) e.preventDefault(); });
-  addEventListener('blur', up);   // the window left while held: let go, or it would listen until 8 s are up
-}
-
 // ---- wallpapers to match the lights (haku Pro): pictures from this PC and wallhaven.cc picked by the palette showing
 function updateWalls() {
   const W = S.walls, card = $('#walls-card');
@@ -6415,9 +5764,9 @@ $$('#lang button').forEach(b => b.addEventListener('click', () => {
   if (LANG === b.dataset.v) return;
   LANG = b.dataset.v;
   setCfg('general', 'lang', LANG);
-  applyI18n(); applyTheme(); buildEffects(); buildHotkeys(); buildBulbs(); buildDevices(); renderEffectSide();
-  showTab(tab); updateNano(); updateChips(); updateSettings(); updateMood(); updateVoice(); updateWalls(); drawAll();
-  if (!$('#wizard').classList.contains('hidden')) wzGo(wzStep);
+  applyI18n(); buildEffects(); buildHotkeys(); syncToggles(); renderProfiles();
+  const m = { ...S }; S.effect = null; S.bulbs = []; devSig = '';   // as a new state from the core does: every part draws itself anew
+  applyStatus(m); renderEffectSide(); pageTitle(); drawAll();
 }));
 
 // ------------------------------------------------------------------ status chips
@@ -6465,11 +5814,11 @@ function updateChips() {
   if (nL.length) h.push(chipSet('Nanoleaf', nL, OFF_ROW.nano));
   if (S.bulbs.length) h.push(chipSet(t('chip.lamps'), S.bulbs, OFF_ROW.bulb));
   if (ed.length) h.push(chipSet(t('chip.devs'), ed, OFF_ROW.ext));
-  // the full row only on Home; elsewhere one chip sums it up
-  if (tab !== 'home' && h.length > 1) {
+  // one chip sums them up, the rest is in its tooltip
+  if (h.length > 1) {
     const off = [...offs(nL, OFF_ROW.nano), ...offs(S.bulbs, OFF_ROW.bulb), ...offs(ed, OFF_ROW.ext)];
     const tip = h.map(x => x.replace(/<[^>]+>/g, '')).join('\n');
-    $('#chips').innerHTML = chip(off.length ? 'warn' : 'on', `${t(tab === 'fans' ? 'chip.light' : 'chip.ok')} <b>${off.length ? t('chip.off', off.length) : t('chip.allok')}</b>`, off).replace('class="chip', `title="${esc(tip)}" class="chip`);
+    $('#chips').innerHTML = chip(off.length ? 'warn' : 'on', `${tab === 'fans' ? t('chip.light') + ' ' : ''}<b>${off.length ? t('chip.off', off.length) : t('chip.allok')}</b>`, off).replace('class="chip', `title="${esc(tip)}" class="chip`);
   } else $('#chips').innerHTML = h.join('');
   $('#ram-status').textContent = !S.sticks ? t('ram.none') : t('ram.status', S.sticks) + ' · ' + ramSrcText();
   $('#ram-unsure').classList.toggle('hidden', !S.sticks || !ramSrc().includes('unsure'));
@@ -6495,7 +5844,7 @@ function updateChips() {
   $('#strip-title').textContent = stripName();
   const sn = $('#strip-name'); if (document.activeElement !== sn) sn.value = cv('layout', 'strip_name', '');
   sn.placeholder = t('pc.block');
-  updateHome();
+  updateHome(); sheetWhy();
 }
 
 // ------------------------------------------------------------------ Home: what is not lit and why, the fans as they run
@@ -6543,6 +5892,34 @@ function homeCool() {
   for (const i of vis) { const p = !fanOld(i) && fanTileSt([i]); if (p) row(fanName(i), p[3], p[0] + ' · ' + p[1], i); }
   return r.sort((a, b) => a.k - b.k);
 }
+// Home's row of looks: the starred effects, one's own presets, the ready-made looks, then the rest of the library. What
+// needs a sensor or a screen to show anything stays in the library unless starred
+function homeRail() {
+  const fav = favs(), L = [...fxCards().filter(e => fav.includes(e.id)).map(e => ['id', e.id, fxName(e.id)]), ...presets().map(P => ['preset', P.id, P.name]),
+    ...BUILTIN.map(B => ['builtin', B.id, t('bp.' + B.id)]), ...fxCards().filter(e => !fav.includes(e.id) && !FX_NEEDS[e.id] && e.id !== 'custom').map(e => ['id', e.id, fxName(e.id)])];
+  const html = L.map(([k, v, n]) => `<button class="fx" type="button" data-${k}="${esc(v)}"><b>${esc(n)}</b><canvas></canvas></button>`).join(''), R = $('#home-rail');
+  if (R.dataset.html === html) return;
+  R.dataset.html = html; R.innerHTML = html; markEffect(); previewWake();
+  const on = R.querySelector('.on'); if (on) R.scrollLeft = on.offsetLeft - R.clientWidth / 2 + on.offsetWidth / 2;
+}
+{
+  const R = $('#home-rail'), tile = e => e.target.closest('.fx');
+  R.addEventListener('pointerover', e => {   // a mouse only: a finger's tap lights it at once
+    if (e.pointerType !== 'mouse') return;
+    previewWake(); clearTimeout(TRY.wait); const b = tile(e); if (b) TRY.wait = setTimeout(() => tryOn(b), TRY.on ? 40 : 120);
+  });
+  R.addEventListener('pointerleave', () => tryOn(null));
+  R.addEventListener('focusin', e => { previewWake(); const b = tile(e); if (b && b.matches(':focus-visible')) tryOn(b); });
+  R.addEventListener('focusout', () => tryOn(null));
+  R.addEventListener('scroll', previewWake, { passive: true });
+  R.addEventListener('click', e => {
+    const b = tile(e); if (!b) return;
+    const D = b.dataset;
+    if (D.preset) { const P = presets().find(x => x.id === +D.preset); if (P) presetPick(P); } else if (D.builtin) builtinApply(BUILTIN.find(x => x.id === D.builtin)); else fxPick(D.id);
+    tryOn(null); updateHome();
+  });
+  [['prev', -1], ['next', 1]].forEach(([k, s]) => $('#rail-' + k).addEventListener('click', () => R.scrollBy({ left: s * R.clientWidth * .8, behavior: stillMotion() ? 'auto' : 'smooth' })));
+}
 function updateHome() {
   const none = !S.ext.devs.length && !S.bulbs.length && !nanoCtls().length && !S.sticks && !S.msi && !(S.fans || {}).on && !llOn();
   $('#home-first').classList.toggle('hidden', !none || gdOn() || document.documentElement.classList.contains('remote'));
@@ -6553,8 +5930,9 @@ function updateHome() {
     ...(S.sticks ? [!S.ram_own] : []), ...(S.msi ? [!S.msi_own] : [])];
   const P = activePreset();
   $('#home-sum').classList.toggle('hidden', !lit.length);
-  $('#home-sum-fx').textContent = fxName(S.effect) + (P ? ' · ' + P.name : '');
-  $('#home-sum-st').textContent = t('home.sum.lit', lit.filter(Boolean).length, lit.length);
+  homeRail();
+  $('#home-sum-fx').textContent = TRY.on ? TRY.on.name : fxName(S.effect) + (P ? ' · ' + P.name : '');
+  $('#home-sum-st').textContent = TRY.on ? t('rail.try') : t('home.sum.lit', lit.filter(Boolean).length, lit.length);
   // the scenarios, once there is one: the count on, then the one in charge, or why none can be
   const RL = rulesHere() ? rulesAll() : [], on = RL.filter(r => r.on), win = S.rules && RL.find(r => r.n === S.rules.win);
   $('#home-rules').classList.toggle('hidden', !RL.length);
@@ -6562,8 +5940,8 @@ function updateHome() {
     + (!S.rules.on ? t(proLocked() ? 'rules.st.pro' : 'home.rules.paused') : win && win.on ? t('home.rules.win', win.name) : t('home.rules.none'));
   const a = homeAttn(), btn = (k, v, txt, cls) => `<button class="btn small${cls || ' ghost'}" type="button" data-${k}="${esc(v)}"><span>${txt}</span></button>`;
   const html = a.map((x, i) => `<div class="found-row" data-i="${i}"><span class="kind">${esc(x.kind)}</span>
-    <div class="what"><b>${esc(x.n)}</b><small>${esc(x.why)}</small></div>
-    <span class="added">${x.h || x.fan || x.tab ? btn('a', 'open', t('home.open'), ' ') : ''}${x.extra === 'retry' ? btn('a', 'retry', t('dev.retry')) : ''}${x.extra === 'cf' ? btn('a', 'cf', t('cf.title')) : ''}${x.extra === 'save' ? btn('a', 'save', t('home.save.again'), ' ') : ''}${x.extra === 'prof' ? btn('a', 'prof', t('prof.label')) : ''}${x.extra === 'cfgok' ? btn('a', 'cfgok', t('home.cfgfull.ok')) : ''}${x.help ? btn('help', x.help, t('home.why')) : ''}</span></div>`).join('');
+    <div class="what"><b>${esc(x.n)}</b>${x.help ? `<button class="why" type="button" data-help="${esc(x.help)}" title="${esc(t('home.why'))}">${esc(x.why)}</button>` : `<small>${esc(x.why)}</small>`}</div>
+    <span class="added">${x.h || x.fan || x.tab ? btn('a', 'open', t('home.open'), ' ') : ''}${x.extra === 'retry' ? btn('a', 'retry', t('dev.retry')) : ''}${x.extra === 'cf' ? btn('a', 'cf', t('cf.title')) : ''}${x.extra === 'save' ? btn('a', 'save', t('home.save.again'), ' ') : ''}${x.extra === 'prof' ? btn('a', 'prof', t('prof.label')) : ''}${x.extra === 'cfgok' ? btn('a', 'cfgok', t('home.cfgfull.ok')) : ''}</span></div>`).join('');
   const L = $('#home-attn-list');
   if (L.dataset.html !== html) { L.dataset.html = html; L.innerHTML = html; HOME.attn = a; }
   $('#home-attn').classList.toggle('hidden', !a.length);
@@ -6592,7 +5970,6 @@ $('#home-attn-list').addEventListener('click', e => {
 });
 $('#home-cool').addEventListener('click', () => showTab('fans'));
 $('#home-go-fx').addEventListener('click', () => showTab('effects'));
-$('#home-go-dev').addEventListener('click', () => showTab('devices'));
 $('#home-rules-go').addEventListener('click', e => rulesOpen(e.currentTarget.getBoundingClientRect()));
 // a slider or a list under its caption (.lbl) is named by that caption for screen readers, the rows built later too;
 // by reference, so a language change follows on its own
@@ -6650,16 +6027,16 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-help
 
 // ------------------------------------------------------------------ first-run guide: a card on Home from the first device to
 // the first profile, through what is already there (the scan, the device names, the path pair, profile_save).
-// [general] guide = dev | path | test | try | save (where it was left) | done | skip; no key: an install from before it, not offered
+// [general] guide = dev | path | test (where it was left) | done | skip; no key: an install from before it, not offered
 // dev: the key of the device shown by light: an added device's id ('12'), 'ram', 'gpu', 'bulb.<mac>' (a bulb; 'light:<i>' when its
 // MAC is unknown), 'nano:<slot>'
-const GUIDE = { last: '', scanAt: 0, scanned: 0, adding: new Set(), dev: '', dvn: '', test: '', seen: 0, said: '', prob: '', saving: null, err: '', name: '', tips: null, focus: 0,
-  okIds: new Set(), nm: '', nmv: null, fx: '', pv: '', pvSeen: 0, pvAt: 0, pvList: [], pvZ: [] };
-const gdStep = () => cv('general', 'guide', '');
-const gdOn = () => !document.documentElement.classList.contains('remote') && (['dev', 'path', 'test', 'try', 'save'].includes(gdStep()) || !!GUIDE.tips);
+const GUIDE = { last: '', scanAt: 0, scanned: 0, adding: new Set(), dev: '', dvn: '', test: '', seen: 0, said: '', prob: '', done: 0, focus: 0,
+  okIds: new Set(), nm: '', nmv: null, fx: '' };
+const gdStep = () => { const s = cv('general', 'guide', ''); return s === 'try' || s === 'save' ? 'done' : s; };   // two steps of older versions, past the test
+const gdOn = () => !document.documentElement.classList.contains('remote') && (['dev', 'path', 'test'].includes(gdStep()) || !!GUIDE.done);
 // an OpenRGB device that may be one the PC also has through its own driver: only offered, the user says (a name is no proof)
 const gdPairs = () => S.ext.devs.filter(o => o.kind === 'openrgb' && pathPairs(o).length);
-const gdSteps = () => ['dev', ...(gdStep() === 'path' || gdPairs().length ? ['path'] : []), 'test', ...(gdStep() === 'try' || gdCan().length ? ['try'] : []), 'save'];
+const gdSteps = () => ['dev', ...(gdStep() === 'path' || gdPairs().length ? ['path'] : []), ...(gdStep() === 'test' || gdAny() ? ['test'] : [])];   // no lights, nothing to test
 const gdAny = () => heroItems(true).length;   // the same catalogue as Home and Lighting: haku's own RAM and MSI count too
 // haku's own drivers (ENE memory, the MSI board or card): why: '' when the test light can go there
 function gdDirect() {
@@ -6721,36 +6098,18 @@ function gdTestEnd(why) {
   // haku sends the lighting as set now; whether the device shows it again is only known while it answers
   GUIDE.said = why === 'core' ? t('gd.t.ended') : gdOnline(GUIDE.dev) ? t('gd.t.back') : t('gd.t.lost', GUIDE.dvn);
 }
-// "Back as it was": the overlay goes, so what each device showed before (also off) shows again; a change by hand (tray, phone)
-// has already ended it in the core, and then this changes nothing (main.c app_preview, preview.h)
-function gdPvEnd() {
-  if (GUIDE.pv !== 'on') return;
-  send({ cmd: 'preview', zones: '' });
-  GUIDE.pv = 'back';
-}
-function gdPvDone(m) {
-  if (GUIDE.pv !== 'keeping') return;
-  GUIDE.pv = m.r === 1 ? 'kept' : m.r === 0 ? 'ended' : 'full';
-  updateGuide();
-}
 function gdGo(s) {
-  gdTestEnd(); gdPvEnd();
-  GUIDE.said = ''; GUIDE.prob = ''; GUIDE.nm = ''; GUIDE.nmv = null; GUIDE.pv = '';
-  GUIDE.err = '';
+  gdTestEnd();
+  GUIDE.said = ''; GUIDE.prob = ''; GUIDE.nm = ''; GUIDE.nmv = null;
   setCfg('general', 'guide', s);
   updateGuide();
 }
 function gdNext(dir) {
   const L = gdSteps(), i = L.indexOf(gdStep());
   if (dir < 0 && i > 0) return gdGo(L[i - 1]);
-  if (dir > 0 && i < L.length - 1) return gdGo(L[i + 1]);
+  if (dir > 0) return i < L.length - 1 ? gdGo(L[i + 1]) : gdFinish();
 }
 function gdScan() { GUIDE.scanAt = Date.now(); GUIDE.scanned = 0; S.ext.scanning = 1; send({ cmd: 'scan' }); setTimeout(updateGuide, 30500); updateGuide(); }
-function gdName() {
-  const P = profiles().map(p => p.name); let k = P.length + 1;
-  while (P.includes(t('prof.n', k))) k++;
-  return t('prof.n', k);
-}
 // the name the user gives right after "Yes, I see it": [dev.N] name, the one the cards, Home, the tray, the phone and the
 // scenarios already read (devices.c load_config); a rescan finds the device by its host and keeps it
 // an AiDot bulb: [bulb.<mac>] name, haku's own (the AiDot app keeps its name); the status gives it back as the bulb's name
@@ -6761,20 +6120,10 @@ function gdNameSave() {
   GUIDE.said = (bl || d) && v ? t(bl ? 'gd.n.done.b' : 'gd.n.done', v) : ''; GUIDE.nm = ''; GUIDE.nmv = null; GUIDE.fx = '[data-g="next"]';
   updateGuide();
 }
-function gdSave() {
-  if (GUIDE.saving) return;   // a second click while the first is on its way
-  const name = $('#gd-name').value.replace(/[;#\[\]=]/g, ' ').trim() || gdName();
-  GUIDE.name = name; GUIDE.err = '';
-  GUIDE.saving = { name, ids: profiles().map(p => p.id), at: Date.now() };
-  send({ cmd: 'profile_save', id: '0', name });   // 0: always a new one, never over a profile that is there
-  setTimeout(updateGuide, 6100); updateGuide();
-}
 const GD_ICON = {
   dev: '<path d="M4 7h16v10H4z"/><path d="M8 17v3M16 17v3M7 11h.01M11 11h6"/>',
   path: '<path d="M4 6h6l4 6-4 6H4"/><path d="M14 12h6"/>',
   test: '<circle cx="12" cy="11" r="5"/><path d="M10 19h4M12 3v1M5 5l.7.7M19 5l-.7.7"/>',
-  try: '<path d="M4 17h16M7 17a5 5 0 0 1 10 0"/><path d="M12 6v2M5.6 9.6l1.4 1.4M18.4 9.6 17 11M8 21h8"/>',
-  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
   done: '<path d="M5 12l5 5L20 7"/>',
 };
 function gdBody(s) {
@@ -6795,7 +6144,7 @@ function gdBody(s) {
       ...nanoCtls().map(n => row('Nanoleaf', nanoName(n), pl ? t('dev.pro') : n.online ? n.ip || '' : t('dev.offline'), gdState(pl ? 'no' : n.online ? 'ok' : 'need')))].join('');
     return { st, err: err || none, x: `${found ? `<div class="found">${found}</div>` : ''}${have ? `<p class="gd-sub">${t('gd.d.have')}</p><div class="found">${have}</div>` : ''}`,
       more: (gdAny() || err || none ? b('scan', t('gd.d.rescan'), ' ghost', E.scanning && !err ? ' disabled' : '') : '') +
-        b('manual', t('gd.d.manual')) + (err || none ? b('help-start', t('help.open')) : '') + (fansOn() ? b('fans', t('gd.d.fans')) : ''),
+        b('pair', t('gd.d.pair')) + b('manual', t('gd.d.manual')) + (err || none ? b('help-start', t('help.open')) : '') + (fansOn() ? b('fans', t('gd.d.fans')) : ''),
       main: gdAny() ? b('next', t('wz.next'), ' primary') : err || none ? b('next', t('gd.d.go'), ' primary') : b('scan', E.scanning ? t('dev.scanning') : t('dev.scan'), ' primary', E.scanning ? ' disabled' : '') };
   }
   if (s === 'path') {
@@ -6833,64 +6182,30 @@ function gdBody(s) {
     const st = GUIDE.test ? (on ? t('gd.t.on', GUIDE.dvn) : t('gd.t.sending')) : GUIDE.said;
     return { st, x: (can.length ? `<div class="found">${rows}</div>` + list + prob : `<p class="hint">${t('gd.t.none')}</p>`) +
         (not ? `<p class="gd-sub">${t('gd.t.other')}</p><div class="found">${not}</div>` : ''),
-      more: '', main: GUIDE.test ? '' : b('next', t('wz.next'), !GUIDE.nm && (GUIDE.okIds.size || !can.length) ? ' primary' : null) };
-  }
-  if (s === 'try') {
-    const cur = (S.preview || '').split(',').filter(Boolean), Z = GUIDE.pvZ;
-    if (GUIDE.pv === 'on') {
-      // the status names the zones in its own order: the same set is what counts
-      if (cur.length === Z.length && Z.every(z => cur.includes(z))) GUIDE.pvSeen = 1;
-      else if (GUIDE.pvSeen && !cur.length) GUIDE.pv = 'ended';   // its time, or a change by hand (tray, phone, a scenario)
-      else if (!GUIDE.pvSeen && Date.now() - GUIDE.pvAt > 6000) GUIDE.pv = 'noans';
-      if (GUIDE.pv === 'on' && Date.now() - GUIDE.pvAt > 46500) GUIDE.pv = 'ended';   // the core's own 45 s are over
-    }
-    if (GUIDE.pv === 'keeping' && Date.now() - GUIDE.pvAt > 6000) GUIDE.pv = 'noans';
-    const L = GUIDE.pv ? GUIDE.pvList : gdCan().map(x => ({ id: x.id, kind: x.kind, name: x.name }));
-    const lost = GUIDE.pv ? L.filter(x => !gdOnline(x.id)).map(x => x.name) : [];
-    const rows = L.map(x => row(x.kind, x.name, '', lost.includes(x.name) ? gdState('need', t('dev.offline')) : '')).join('');
-    const pv = GUIDE.pv, bad = pv === 'full' || pv === 'noans';
-    const st = (pv ? t('gd.y.' + pv) : '') + (lost.length ? ' ' + t('gd.y.lost', lost.join(', ')) : '');
-    const done = pv && pv !== 'on' && pv !== 'keeping';
-    return { st, err: bad || !!lost.length, x: `<p class="gd-sub">${t('gd.y.in')}</p><div class="found">${rows}</div>`,
-      more: pv === 'on' ? b('revert', t('gd.y.revert')) : pv === 'keeping' ? '' : b('try', t('gd.y.try'), done ? null : ' primary', L.length ? '' : ' disabled'),
-      main: pv === 'on' ? b('keep', t('gd.y.keep'), ' primary') : pv === 'keeping' ? b('keep', t('gd.y.keep'), ' primary', ' disabled') : b('next', t('wz.next'), done ? ' primary' : null) };
-  }
-  if (s === 'save') {
-    const P = profiles(), full = P.length >= PROFILE_MAX, sv = GUIDE.saving;
-    if (sv) {
-      const p = P.find(p => !sv.ids.includes(p.id) && p.name === sv.name);
-      if (p) { GUIDE.saving = null; gdFinish(p.name); return null; }   // the core wrote it: only now is it saved
-      if (Date.now() - sv.at > 6000) { GUIDE.saving = null; GUIDE.err = t(full ? 'gd.s.full' : 'gd.s.fail', PROFILE_MAX); }
-    }
-    const only = S.ext.devs.some(d => d.enabled && d.kind === 'openrgb' && d.cap === 3);
-    return { st: GUIDE.saving ? t('gd.s.saving') : GUIDE.err, err: !!GUIDE.err,
-      x: `${only ? `<p class="hint">${t('gd.s.static')}</p>` : ''}${full ? `<p class="hint">${t('gd.s.full', PROFILE_MAX)}</p>` :
-        `<label class="num"><span>${t('gd.s.name')}</span><input type="text" id="gd-name" maxlength="40" spellcheck="false"></label>`}`,
-      more: full ? b('prof', t('gd.s.open')) : '', main: full ? b('finish', t('gd.s.finish'), ' primary') : b('save', GUIDE.err ? t('gd.s.retry') : t('gd.s.save'), ' primary', GUIDE.saving ? ' disabled' : '') };
+      more: '', main: GUIDE.test ? '' : b('next', t('gd.s.finish'), !GUIDE.nm && (GUIDE.okIds.size || !can.length) ? ' primary' : null) };
   }
 }
-function gdFinish(name) {
-  gdTestEnd(); gdPvEnd();
-  GUIDE.tips = { name, devs: gdCan().map(x => [x.id, x.name]), prof: 1, tray: 1 };   // names are looked up again when drawn: the language may change
+function gdFinish() {
+  gdTestEnd();
+  GUIDE.done = gdAny();   // with no lights the empty Home card says where to start
   setCfg('general', 'guide', 'done');
-  updateGuide();
+  updateHome();
 }
 function updateGuide() {
   const el = $('#guide'), on = gdOn();
   el.classList.toggle('hidden', !on);
   if (on) $('#home-first').classList.add('hidden');
   if (!on) { el.dataset.html = ''; GUIDE.last = ''; return; }
-  const s = GUIDE.tips ? 'done' : gdStep();
+  const s = GUIDE.done ? 'done' : gdStep();
   let html;
   if (s === 'done') {
-    const T = GUIDE.tips, tip = (k, txt) => T[k] ? `<div class="gd-tip"><p>${txt}</p><button class="btn small ghost" type="button" data-g="tip-${k}"><span>${t('gd.tip.ok')}</span></button></div>` : '';
     html = `<div class="gd-top"><svg class="gd-ic" viewBox="0 0 24 24" aria-hidden="true">${GD_ICON.done}</svg><h3 id="gd-h" tabindex="-1">${t('gd.done.h')}</h3></div>
-      <p class="note" role="status">${esc(T.name ? t('gd.done.t', T.name) : t('gd.done.t0'))}${T.devs?.length ? ' ' + esc(t('gd.done.devs', T.devs.map(([id, n]) => gdCan().find(x => x.id === id)?.name || n).join(', '))) : ''}</p>${tip('prof', t('gd.tip.prof'))}${tip('tray', t('gd.tip.tray'))}`;
+      <p class="note">${t('gd.tip.tray')}</p>
+      <div class="btn-row"><button class="btn small ghost" type="button" data-g="close"><span>${t('gd.tip.ok')}</span></button><button class="btn small primary" type="button" data-g="fx"><span>${t('gd.done.fx')}</span></button></div>`;
   } else {
     const L = gdSteps(), i = Math.max(0, L.indexOf(s)), B = gdBody(s);
-    if (!B) return;   // finished meanwhile: gdFinish drew it
     html = `<div class="gd-top"><svg class="gd-ic" viewBox="0 0 24 24" aria-hidden="true">${GD_ICON[s]}</svg>
-        <div class="gd-head"><span class="gd-prog">${t('gd.prog', i + 1, L.length)}</span><span class="wz-dots" aria-hidden="true">${L.map((_, k) => `<i${k <= i ? ' class="on"' : ''}></i>`).join('')}</span></div>
+        <div class="gd-head">${L.length > 1 ? `<span class="gd-prog">${t('gd.prog', i + 1, L.length)}</span><span class="wz-dots" aria-hidden="true">${L.map((_, k) => `<i${k <= i ? ' class="on"' : ''}></i>`).join('')}</span>` : ''}</div>
         <button class="btn small ghost gd-skip" type="button" data-g="skip"><span>${t('gd.skip')}</span></button></div>
       <h3 id="gd-h" tabindex="-1">${t('gd.' + s + '.h')}</h3><p class="note">${t('gd.' + s + '.t')}</p>
       <p class="gd-st${B.err ? ' bad' : ''}" role="status" aria-live="polite">${esc(B.st || '')}</p>
@@ -6901,10 +6216,8 @@ function updateGuide() {
   // drawn anew: the control that had focus gets it back (a name being typed keeps its text and selection: a device found
   // meanwhile only adds a row), a new step moves it to its heading, an action to the control it leads to
   const a = document.activeElement, was = el.contains(a) ? (a.id ? '#' + a.id : a.dataset.g ? `[data-g="${a.dataset.g}"]${a.dataset.id != null ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : a.dataset.gp ? `[data-gp="${a.dataset.gp}"]` : '') : '';
-  const nm = $('#gd-name'); if (nm) GUIDE.name = nm.value;
   const ni = $('#gd-nm'), sel = ni && [ni.selectionStart, ni.selectionEnd]; if (ni) GUIDE.nmv = ni.value;
   el.dataset.html = html; el.innerHTML = html;
-  const n2 = $('#gd-name'); if (n2) n2.value = GUIDE.name || (GUIDE.name = gdName());
   const m2 = $('#gd-nm'); if (m2) m2.value = GUIDE.nmv ?? '';
   const fx = GUIDE.fx; GUIDE.fx = '';
   if (GUIDE.last !== s) { GUIDE.last = s; if (GUIDE.focus) $('#gd-h').focus({ preventScroll: true }); }
@@ -6918,7 +6231,7 @@ $('#guide').addEventListener('click', e => {
   const btn = e.target.closest('button[data-g]'); if (!btn || btn.disabled) return;
   const g = btn.dataset.g, E = S.ext;
   GUIDE.focus = 1;   // from the first click on: a new step takes the focus (not at start, the page's own focus stays)
-  if (g === 'skip') { gdTestEnd(); gdPvEnd(); GUIDE.tips = null; setCfg('general', 'guide', 'skip'); updateHome(); $('.home-help button').focus(); return; }
+  if (g === 'skip') { gdTestEnd(); GUIDE.done = 0; setCfg('general', 'guide', 'skip'); updateHome(); $('.home-help button').focus(); return; }
   if (g === 'back') return gdNext(-1);
   if (g === 'next') return gdNext(1);
   if (g === 'scan') return gdScan();
@@ -6930,7 +6243,9 @@ $('#guide').addEventListener('click', e => {
   }
   // the form for an address by hand lives on Devices (its fields, the check); the guide waits on Home where it was left
   if (g === 'manual') { go('add'); $('#manual').open = true; setTimeout(() => { $('#man-kind').scrollIntoView({ block: 'center' }); $('#man-kind').focus(); }, 60); return; }
+  if (g === 'pair') { go('add'); setTimeout(() => $('#accounts').scrollIntoView({ block: 'center' }), 60); return; }
   if (g === 'fans') return showTab('fans');
+  if (g === 'fx' || g === 'close') { GUIDE.done = 0; updateHome(); if (g === 'fx') { showTab('effects'); $('#nav button.active').focus(); } else $('.home-help button').focus(); return; }
   if (g.startsWith('help-')) return helpOpen(g.slice(5));
   if (g === 'card') {
     gdTestEnd(); updateGuide();
@@ -6956,38 +6271,17 @@ $('#guide').addEventListener('click', e => {
   if (g.startsWith('pr-')) { GUIDE.prob = g.slice(3); return updateGuide(); }
   if (g === 'nm-ok') return gdNameSave();
   if (g === 'nm-skip') { GUIDE.nm = ''; GUIDE.nmv = null; GUIDE.fx = '[data-g="next"]'; return updateGuide(); }
-  if (g === 'try') {
-    const can = gdCan(); if (!can.length) return;
-    GUIDE.pvList = can.map(x => ({ id: x.id, kind: x.kind, name: x.name })); GUIDE.pvZ = can.map(x => x.zone);
-    GUIDE.pv = 'on'; GUIDE.pvSeen = 0; GUIDE.pvAt = Date.now(); GUIDE.fx = '[data-g="keep"]';
-    send({ cmd: 'preview', zones: GUIDE.pvZ.join(',') });
-    setTimeout(updateGuide, 6100); setTimeout(updateGuide, 46600); updateGuide(); return;
-  }
-  if (g === 'keep') {
-    if (GUIDE.pv !== 'on') return;
-    GUIDE.pv = 'keeping'; GUIDE.pvAt = Date.now(); GUIDE.fx = '[data-g="next"]';
-    send({ cmd: 'preview_keep' }); setTimeout(updateGuide, 6100); return updateGuide();
-  }
-  if (g === 'revert') { gdPvEnd(); GUIDE.fx = '[data-g="next"]'; return updateGuide(); }
-  if (g === 'save') return gdSave();
-  if (g === 'prof') return profMenu(true);
-  if (g === 'finish') return gdFinish('');
-  if (g.startsWith('tip-')) {
-    GUIDE.tips[g.slice(4)] = 0;
-    if (!GUIDE.tips.prof && !GUIDE.tips.tray) { GUIDE.tips = null; updateGuide(); $('#prof-btn').focus(); } else { updateGuide(); $('#guide [data-g^="tip-"]')?.focus(); }
-  }
 });
 $('#guide').addEventListener('change', e => {
   const o = e.target.dataset.gp && devById(+e.target.dataset.gp); if (o) pathSet(o, e.target.value);
 });
 $('#guide').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && e.target.id === 'gd-name') { e.preventDefault(); gdSave(); }
   if (e.key === 'Enter' && e.target.id === 'gd-nm') { e.preventDefault(); gdNameSave(); }
   if (e.key === 'Escape' && e.target.id === 'gd-nm') { e.preventDefault(); e.stopPropagation(); GUIDE.nm = ''; GUIDE.nmv = null; GUIDE.fx = '[data-g="next"]'; updateGuide(); }
 });
-// the window going away ends the test and the preview too (the core's own minute and 45 s are there for when this does not run)
-addEventListener('pagehide', () => { gdTestEnd(); gdPvEnd(); });
-$('#guide-open').addEventListener('click', () => { gdTestEnd(); gdPvEnd(); GUIDE.tips = null; GUIDE.last = ''; GUIDE.focus = 1; setCfg('general', 'guide', 'dev'); showTab('home'); updateGuide(); });
+// the window going away ends the test too (the core's own minute is there for when this does not run)
+addEventListener('pagehide', () => gdTestEnd());
+$('#guide-open').addEventListener('click', () => { gdTestEnd(); GUIDE.done = 0; GUIDE.last = ''; GUIDE.focus = 1; setCfg('general', 'guide', 'dev'); showTab('home'); updateGuide(); });
 
 // ------------------------------------------------------------------ messages from the core
 // ------------------------------------------------------------------ fans: ui/fans.js; its handlers are bound here
@@ -7392,7 +6686,7 @@ function applyStatus(m) {
   if (effectChanged) { markEffect(); renderEffectSide(); } else updateFxState();
   if (bulbsChanged) buildBulbs(); else updateBulbs();
   if (sig !== devSig) { devSig = sig; buildDevices(); drawAll(); } else updateDevices();
-  updateNano(); updateChips(); updateOffTimer(); updateSettings(); updateWizard(); updateMood(); updateAi(); updateVoice(); updateWalls(); updateAccounts(); updatePro(); updateRef(); buildCatalog(); updateHa(); updateDiscord(); updateBackup(); updateFans(); fixedCheck(); updateNotes(); renderRules(); lcdStatus(); previewWake();
+  updateNano(); updateChips(); updateOffTimer(); updateSettings(); updateWizard(); updateMood(); updateAi(); updateWalls(); updateAccounts(); updatePro(); updateRef(); buildCatalog(); updateHa(); updateDiscord(); updateBackup(); updateFans(); fixedCheck(); updateNotes(); renderRules(); lcdStatus(); previewWake();
   if (nanoLayoutChanged) drawAll();
   if (cmpShown() && !CMP.away && cmpStk() !== CMP.stk) cmpRender();   // Pro came or went with the constructor open
   cmpWake();
@@ -7403,7 +6697,6 @@ if (wv) wv.addEventListener('message', e => {
   if (m.type === 'frame') onFrame(m.l);
   else if (m.type === 'focus') document.body.classList.toggle('idle', !m.on);   // behind other windows: endless animations pause
   else if (m.type === 'status') applyStatus(m);
-  else if (m.type === 'vlevel') wavesLevel(m.l);
   else if (m.type === 'go') { if (m.to === 'settings') showTab('settings'); else helpOpen(''); }   // the tray's Settings or Help
   else if (m.type === 'file_picked') filePicked(m);
   else if (m.type === 'tryx_built') { if (TXB?.wait?.req === m.req) TXB.wait.done(m); }
@@ -7413,7 +6706,6 @@ if (wv) wv.addEventListener('message', e => {
   else if (m.type === 'scene_done' || m.type === 'group_done') scDone(m);
   else if (m.type === 'rule_done') rulesDone(m);
   else if (m.type === 'lcd_done') lcdDone(m);
-  else if (m.type === 'preview_done') gdPvDone(m);
   else if (m.type === 'state') {
     const prof = cv('general', 'profile', '');
     S.cfg = m.cfg || {}; S.effects = m.effects || []; S.autostart = m.autostart;
@@ -7429,7 +6721,7 @@ if (wv) wv.addEventListener('message', e => {
     S.bulbs = [];
     devSig = '';
     applyStatus(m);
-    renderEffectSide();
+    renderEffectSide(); pageTitle();
     sizeCanvases();
     if (!wzShown && cv('general', 'welcome', '0') === '1') wizard(true);
     whatsNewCheck();

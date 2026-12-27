@@ -346,14 +346,13 @@
     ok(!q('#v-main').contains(q('[data-menu="quit"]')), 'quit is on the first view');
   });
 
-  test('themes: dark, grey, light, a hidden one only once opened', async () => {
+  test('themes: dark, grey, light; one that is gone falls back to dark', async () => {
     await reset();
     const bg = () => getComputedStyle(document.body).backgroundColor, th = () => document.documentElement.dataset.theme;
     S.theme = 'light'; await changed(); ok(th() === 'light' && bg() === 'rgb(255, 255, 255)', 'light ' + bg());
     S.theme = 'grey'; await changed(); ok(th() === 'grey' && bg() === 'rgb(48, 49, 55)', 'grey ' + bg());
     S.theme = 'dark'; await changed(); ok(th() === undefined && bg() === 'rgb(18, 18, 18)', 'dark ' + bg());
-    S.theme = 'verity'; await changed(); ok(th() === undefined, 'a hidden theme not opened was used');
-    S.theme = 'kyoka'; await changed(); ok(th() === 'kyoka', 'an opened hidden theme was not used');
+    S.theme = 'verity'; await changed(); ok(th() === undefined, 'a theme that is gone was used');
   });
 
   test('motion off (haku or Windows): the panel opens without its entrance', async () => {
@@ -389,9 +388,10 @@
     ok(q('#state-txt').textContent === 'L’éclairage est allumé', 'fr');
   });
 
-  const only = decodeURIComponent(location.hash.slice(1));
-  for (const [name, fn] of tests) {
-    if (only && !name.includes(only)) continue;
+  const only = decodeURIComponent(location.hash.slice(1)), part = /^(\d+)\/(\d+)$/.exec(only);   // as in mock.test.js
+  const cut = n => Math.round(tests.length * n / part[2]);
+  for (const [name, fn] of part ? tests.slice(cut(part[1] - 1), cut(part[1])) : tests) {
+    if (only && !part && !name.includes(only)) continue;
     document.title = 'running: tray: ' + name;   // what a run that never ends was on (tools/sim/ui-tests.ps1 prints it)
     try { await fn(); log.push('ok   tray: ' + name); }
     catch (e) { R.failed++; log.push('FAIL tray: ' + name + ': ' + e.message); }

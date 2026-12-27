@@ -110,14 +110,14 @@ static std::string field(const std::string &js, const char *key) {
     return out;
 }
 
-// the title bar blends into the page: its theme's background ([general] theme = dark / grey / light, or a hidden one)
+// the title bar blends into the page: its theme's background ([general] theme = dark / grey / light)
 static void title_bar(const char *theme) {
     if (!wnd) return;
-    int light = !_stricmp(theme, "light"), grey = !_stricmp(theme, "grey"), gum = !_stricmp(theme, "bubblegum"), verity = !_stricmp(theme, "verity"), sky = !_stricmp(theme, "akapzz");
+    int light = !_stricmp(theme, "light"), grey = !_stricmp(theme, "grey");
     BOOL dark = !light;
     DwmSetWindowAttribute(wnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-    COLORREF cap = light ? RGB(0xef, 0xef, 0xed) : grey ? RGB(0x25, 0x26, 0x2a) : gum ? RGB(0x1a, 0x0b, 0x2e) : verity ? RGB(0x0b, 0x0b, 0x09) : sky ? RGB(0x04, 0x06, 0x0b) : BG;
-    COLORREF txt = light ? RGB(90, 90, 90) : gum ? RGB(0xff, 0x9b, 0xe6) : verity ? RGB(0xff, 0xe1, 0x4a) : sky ? RGB(0xcf, 0xda, 0xf0) : RGB(170, 170, 170);
+    COLORREF cap = light ? RGB(0xef, 0xef, 0xed) : grey ? RGB(0x25, 0x26, 0x2a) : BG;
+    COLORREF txt = light ? RGB(90, 90, 90) : RGB(170, 170, 170);
     DwmSetWindowAttribute(wnd, 35 /* DWMWA_CAPTION_COLOR */, &cap, sizeof(cap));
     DwmSetWindowAttribute(wnd, 34 /* DWMWA_BORDER_COLOR */, &cap, sizeof(cap));
     DwmSetWindowAttribute(wnd, 36 /* DWMWA_TEXT_COLOR */, &txt, sizeof(txt));
@@ -351,10 +351,6 @@ static void on_message(const std::string &js) {
     else if (cmd == "timed_off") { app_timed_off(atoi(field(js, "min").c_str())); post_status(); }
     else if (cmd == "identify") app_identify(field(js, "zone").c_str());
     else if (cmd == "dev_test") { app_test(field(js, "zone").c_str()); post_status(); }
-    else if (cmd == "preview") { app_preview(field(js, "zones").c_str()); post_status(); }   // the guide's Evening light; "" ends it
-    else if (cmd == "preview_keep") {   // {type:preview_done, r}: 1 kept, 0 it had ended already (nothing written), -1 not saved
-        int r = app_preview_keep(); char b[48]; snprintf(b, sizeof(b), "{\"type\":\"preview_done\",\"r\":%d}", r); post(b); post_state();
-    }
     else if (cmd == "calib") app_calib(field(js, "zone").c_str(), atoi(field(js, "mode").c_str()), atoi(field(js, "from").c_str()), atoi(field(js, "n").c_str()));
     else if (cmd == "ll_bind") { ll_bind(field(js, "mac").c_str()); post_status(); }   // not in remote_allowed: writes the pairing into the fans
     else if (cmd == "dev_retry") { ext_retry(); post_status(); }   // Retry now: every device not connected, the waits start over
@@ -396,9 +392,6 @@ static void on_message(const std::string &js) {
     else if (cmd == "cf_close") { conflicts_close(field(js, "id").c_str()); post_status(); }   // cf_close, cf_end: not in remote_allowed, they end programs on this PC
     else if (cmd == "cf_end") { conflicts_end(field(js, "id").c_str()); post_status(); }
     else if (cmd == "ai_setup") { ollama_setup(); post_status(); }
-    else if (cmd == "voice_setup") { voice_setup(); post_status(); }   // not in remote_allowed: this PC's microphone
-    else if (cmd == "voice_listen") { voice_listen(); post_status(); }
-    else if (cmd == "voice_hold") { voice_hold(field(js, "on") == "1"); post_status(); }   // not in remote_allowed: this PC's microphone
     // wallpapers: not in remote_allowed, this PC's desktop and folders
     else if (cmd == "wall_find" || cmd == "wall_more") { wall_find(cmd == "wall_more"); post_status(); }
     else if (cmd == "wall_set") { wall_set(atoi(field(js, "k").c_str())); post_status(); }
@@ -513,7 +506,7 @@ static void on_message(const std::string &js) {
         SecureZeroMemory(&pw[0], pw.size());
         post_status();
     }
-    else if (cmd == "mood") { mood_request(field(js, "text").c_str(), field(js, "again") == "1", 0); post_status(); }
+    else if (cmd == "mood") { mood_request(field(js, "text").c_str(), field(js, "again") == "1"); post_status(); }
     else if (cmd == "quit") app_quit();
     else if (cmd == "close") DestroyWindow(wnd);
 }
@@ -612,8 +605,6 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         if (!page_ready) return 0;
         if (wp == FRAME_TIMER) {   // 20 a second in front, 5 behind other windows, 2.5 for the glow alone, none minimised
-            int lv = voice_level();   // the logo's waves, 20 a second while a command is listened for
-            if (lv >= 0 && !IsIconic(h)) { char b[40]; snprintf(b, sizeof(b), "{\"type\":\"vlevel\",\"l\":%d}", lv); post(b); }
             static unsigned n;
             unsigned every = !live_view ? 8 : GetForegroundWindow() != h ? 4 : 1;
             if (IsIconic(h) || ++n % every) return 0;

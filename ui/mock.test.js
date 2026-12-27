@@ -299,6 +299,8 @@
     ok(lit, 'the memory sticks are not lit by haku in the preview');
     ok(!$('#hw-more').classList.contains('hidden') && $$('#hw-rest .found-row').length === 2 && !$('#hw-more').open, 'the rest is not folded');
     ok($$('#hw-list .found-row').length === 1 && $('#hw-list [data-hw]'), 'the row that needs a step is not in sight with its button');
+    ok($('#pct-st').textContent.includes(t('pct.need', 1)), 'the folded line does not say a step is needed: ' + $('#pct-st').textContent);
+    $('#pc-tools').open = false; go('cf'); ok($('#pc-tools').open, 'the jump to the programs left them folded');
     S.hw = Object.assign({}, S.hw, { done: 0 }); updateHw();
     ok($('#hw-more').classList.contains('hidden') && $$('#hw-list .found-row').length === 3, 'not everything shows before the first look is done');
     S.hw = was; S.orgb = o; updateHw();
@@ -503,8 +505,13 @@
 
   test('programs in the way: running is only possible; Leave, Close, End with a warning; Each time not for cooling', async () => {
     await fresh();
-    const rows = () => [...$('#cf-list').children], row = id => rows().find(r => r.dataset.id === id), btn = (id, a) => row(id).querySelector(`[data-act="${a}"]`);
+    const rows = () => $$('#cf-list [data-id]'), row = id => rows().find(r => r.dataset.id === id), btn = (id, a) => row(id).querySelector(`[data-act="${a}"]`);
     ok(!$('#cf-card').classList.contains('hidden') && rows().length === 3 && $('#cf-status').textContent === t('cf.st.run', 2), 'card, rows or status');
+    const fold = $('#cf-list > .cf-more');
+    ok(fold && !fold.open && fold.contains(row('icue')) && !fold.contains(row('armoury')) && fold.querySelector('summary').textContent === t('cf.idle', 1), 'the ones not running are not folded away');
+    ok(!btn('armoury', 'close').closest('#cf-list details') && !btn('armoury', 'leave').closest('#cf-list details') && btn('armoury', 'end').closest('#cf-list details'), 'not Leave and Close first, the rest under More');
+    row('armoury').querySelector('details').open = true; updateConflicts();
+    ok(row('armoury').querySelector('details').open, 'More closed by itself');
     const arm = row('armoury').textContent;
     ok(arm.includes(t('cf.run')) && arm.includes(t('cf.cool')) && !arm.includes(t('cf.dev.held')), 'a running one claimed as certain: ' + arm);
     ok(btn('armoury', 'close') && btn('armoury', 'end') && btn('armoury', 'leave') && !btn('icue', 'close') && btn('icue', 'del'), 'actions only on the running ones, Remove on the installed');
@@ -524,6 +531,7 @@
     ok(row('asrock').textContent.includes(t('cf.busy')) && !btn('asrock', 'close'), 'no Closing state');
     await wait(700);
     ok(row('asrock').textContent.includes(t('cf.fail.soft')) && btn('asrock', 'end'), 'a program left in the tray shown as closed');
+    ok(!btn('asrock', 'end').closest('#cf-list details'), 'Close did not work, yet End is still under More');
     // End: nothing without a yes; the cooling one's warning says the fans are not taken over
     const conf = window.confirm; let asked = '';
     window.confirm = m => (asked = m, false);
@@ -547,7 +555,7 @@
     const kn = { id: 'tryx', name: 'TRYX KANALI', w: 'cooler', cool: 1, run: 0, inst: 0, bad: 1, fail: 0 };
     S.cf = { busy: '', a: cf.a.concat(lc, kn) }; S.ll = { st: 'busy', err: 5, g: [] };
     updateConflicts(); updateLL();
-    const row = id => [...$('#cf-list').children].find(r => r.dataset.id === id), st = () => $('#ll-status').textContent;
+    const row = id => $(`#cf-list [data-id="${id}"]`), st = () => $('#ll-status').textContent;
     ok(st() === t('ll.st.busy', 5) + ' · ' + t('cf.why.unk') && !/L-Connect/.test(st()), 'the refusal pinned on a program not running: ' + st());
     ok(row('lianli').textContent.includes(t('cf.dev.held')), 'the refused device not under its program');
     lc.run = 1; updateLL();
@@ -671,17 +679,6 @@
       cmdkRun(CMDK.shown.findIndex(x => x.id === 'p-help')); ok(tab === 'help', 'Ctrl+K did not open Help');
       ok($('#prof-new [type="submit"] span').dataset.i18n === 'prof.save', 'the profile form says preset');
     } finally { cmdkClose(); showTab('home'); setCat('app'); }
-  });
-
-  test('the theme code is folded behind a small Code button', async () => {
-    await fresh();
-    showTab('settings'); setCat('app');
-    ok($('#code').classList.contains('hidden') && !$('#code-open').classList.contains('hidden'), 'the code field shows by itself');
-    $('#code-open').click();
-    ok(!$('#code').classList.contains('hidden') && document.activeElement === $('#code-in') && $('#code-open').classList.contains('hidden'), 'Code did not open the field');
-    key($('#code-in'), 'Escape'); await wait(20);
-    ok($('#code').classList.contains('hidden') && document.activeElement === $('#code-open'), 'Esc did not fold it back');
-    showTab('effects');
   });
 
   test('a phone opens the effect settings in the sheet: the same card, kept up to date, back in place on close', async () => {
@@ -2287,14 +2284,13 @@
     } finally { delete d.cap; el.remove(); setCfg(sec, 'palette', was.palette); setCfg(sec, 'mode', was.mode); }
   });
 
-  // ---- animations: one setting, nothing left running, scenes that end cleanly (the preview's page counts as hidden,
+  // ---- animations: one setting, nothing left running (the preview's page counts as hidden,
   // so these say it is in front while they run)
   const shown = v => Object.defineProperty(document, 'hidden', { value: !v, configurable: true });
-  const motionWas = () => ({ theme: cv('general', 'theme', 'dark'), unlocked: cv('general', 'unlocked', ''), mo: cv('general', 'ui_motion', 'sys') });
+  const motionWas = () => ({ theme: cv('general', 'theme', 'dark'), mo: cv('general', 'ui_motion', 'sys') });
   const motionBack = w => {
-    delete document.hidden; delete RM.matches; sceneStop(false); document.body.classList.remove('idle');
-    $$('.ky-fly, .vchat').forEach(x => x.remove());
-    setCfg('general', 'unlocked', w.unlocked); setCfg('general', 'ui_motion', w.mo); applyMotion(); setTheme(w.theme);
+    delete document.hidden; delete RM.matches; document.body.classList.remove('idle');
+    setCfg('general', 'ui_motion', w.mo); applyMotion(); setTheme(w.theme);
   };
   const motion = v => { setCfg('general', 'ui_motion', v); applyMotion(); };
 
@@ -2368,64 +2364,6 @@
       window.requestAnimationFrame = raf; window.cancelAnimationFrame = caf; Q.clear();
       motionBack(w); ANIM.raf = 0; previewWake(); showTab('home');
     }
-  });
-
-  test('a code scene: a theme picked during it stays, it ends on its own timers, the background or Off ends it with its theme', async () => {
-    await fresh();
-    const w = motionWas(), th = () => document.documentElement.dataset.theme;
-    try {
-      shown(true); setCfg('general', 'unlocked', 'verity,kyoka,akapzz'); motion('1'); setTheme('dark');
-      kyokaArrives(); ok($('.kyoka-ov') && SCENE, 'no kyoka scene');
-      $('#theme button[data-v="grey"]').click();
-      ok(!$('.kyoka-ov') && !SCENE && !document.body.classList.contains('ky-pressing'), 'the scene stayed after a theme was picked');
-      await wait(2100);
-      ok(th() === 'grey' && cv('general', 'theme') === 'grey', 'the stopped scene brought its theme back: ' + th());
-      kyokaArrives(); await wait(4200);   // no animationend or transitionend needed: its own timers end it
-      ok(!$('.kyoka-ov') && !SCENE && th() === 'kyoka' && !document.body.classList.contains('ky-pressing'), 'did not end on its own: ' + th());
-      $$('.ky-fly').forEach(x => x.remove()); setTheme('dark');
-      akapzzArrives(); ok($('.akz-ov') && SCENE, 'no akapzz scene');
-      shown(false); document.dispatchEvent(new Event('visibilitychange'));
-      ok(!$('.akz-ov') && !SCENE && th() === 'akapzz', 'the background did not end it with its theme: ' + th());
-      shown(true); setTheme('dark');
-      kyokaArrives(); motion('0');
-      ok(!$('.kyoka-ov') && !SCENE && th() === 'kyoka', 'Off did not end it with its theme: ' + th());
-      setTheme('dark'); akapzzArrives();
-      ok(!$('.akz-ov') && !SCENE && th() === 'akapzz', 'with Off a scene still played: ' + th());
-    } finally { motionBack(w); }
-  });
-
-  test("verity's scene is only looks: the tab, title, a typed field and its focus stay", async () => {
-    await fresh();
-    const w = motionWas(), inp = $('#code-in'), body = document.body;
-    try {
-      shown(true); setCfg('general', 'unlocked', 'verity'); motion('1'); setTheme('dark');
-      showTab('settings'); setCat('app'); codeShow(true); inp.value = 'abc'; inp.focus();
-      const title = $('#title').textContent, dt = document.title;
-      const same = () => tab === 'settings' && $('#title').textContent === title && document.title === dt && inp.value === 'abc' && document.activeElement === inp;
-      verityArrives(); await wait(400);
-      ok($('.vglitch') && same(), 'moved during the scene: ' + tab + ' / ' + $('#title').textContent + ' / ' + inp.value + ' / ' + (document.activeElement || {}).id);
-      ok(!document.documentElement.dataset.theme, 'the theme changed before the scene ended');
-      sceneStop(true);
-      ok(!$('.vglitch') && !body.classList.contains('glitching') && !['--gx', '--gy', '--sk', '--hue', '--v-rgb2', '--look'].some(p => body.style.getPropertyValue(p)), 'the scene left something: ' + body.getAttribute('style'));
-      ok(document.documentElement.dataset.theme === 'verity' && same(), 'after the scene: ' + document.documentElement.dataset.theme + ' / ' + tab);
-    } finally { inp.value = ''; codeShow(false); motionBack(w); showTab('home'); }
-  });
-
-  test('butterflies: paused in the background, none sent then, gone with Off; lights and fans not touched', async () => {
-    await fresh();
-    const w = motionWas(), body = document.body, paused = f => f.every(x => x.getAnimations().every(a => a.playState === 'paused'));
-    try {
-      shown(true); motion('1'); await wait(0); sent.length = 0;
-      hellButterflies(2); const f = $$('.ky-fly'); ok(f.length === 2, 'flying: ' + f.length);
-      body.classList.add('idle'); await wait(0);
-      ok(paused(f), 'still flying in the background');
-      hellButterflies(1); ok($$('.ky-fly').length === 2, 'a new one in the background');
-      body.classList.remove('idle'); await wait(0);
-      ok(!f.some(x => x.getAnimations().some(a => a.playState === 'paused')), 'not flying again in front');
-      motion('0'); await wait(0);
-      ok(!$$('.ky-fly').length, 'left flying with Off');
-      ok(!sent.some(o => o.cmd !== 'set' || o.s !== 'general'), 'the decorations sent: ' + JSON.stringify(sent));
-    } finally { motionBack(w); }
   });
 
   test('the window behind others: no endless animation runs on (the nav dot repainted the nav each frame, half a core)', async () => {
@@ -2525,8 +2463,8 @@
   // the first-run guide: each test sets its own devices and puts the sample ones back
   const gdKeep = () => JSON.stringify({ devs: STATE.ext.devs, found: STATE.ext.found, bulbs: STATE.bulbs, ctls: STATE.nano.ctls, prof: STATE.cfg.general.profile, sticks: STATE.sticks, msi: STATE.msi, msi_own: STATE.msi_own, ram_src: STATE.ram_src });
   const gdBack = async k => { const o = JSON.parse(k); Object.assign(STATE.ext, { devs: o.devs, found: o.found, scanning: 0 }); STATE.bulbs = o.bulbs; STATE.nano.ctls = o.ctls; Object.assign(STATE, { sticks: o.sticks, msi: o.msi, msi_own: o.msi_own, ram_src: o.ram_src });
-    STATE.test = ''; STATE.cfg.general.profile = o.prof; window.mockScanStuck = window.mockSaveFail = 0; GUIDE.tips = null; GUIDE.saving = null; GUIDE.adding.clear(); GUIDE.test = '';
-    STATE.preview = ''; window.mockKeepFail = 0; GUIDE.okIds.clear(); GUIDE.nm = ''; GUIDE.nmv = null; GUIDE.pv = ''; GUIDE.prob = ''; GUIDE.said = '';
+    STATE.test = ''; STATE.cfg.general.profile = o.prof; window.mockScanStuck = window.mockSaveFail = 0; GUIDE.done = GUIDE.scanned = GUIDE.scanAt = 0; GUIDE.adding.clear(); GUIDE.test = '';
+    GUIDE.okIds.clear(); GUIDE.nm = ''; GUIDE.nmv = null; GUIDE.prob = ''; GUIDE.said = '';
     setCfg('general', 'guide', ''); emit(STATE); await wait(120); };
   // direct: haku's own memory and MSI drivers, off unless a test is about them
   const gdSet = async (devs, step, direct) => { Object.assign(STATE.ext, { devs, found: [], scanning: 0 }); STATE.bulbs = []; STATE.nano.ctls = [];
@@ -2540,7 +2478,8 @@
     try {
       await fresh(); delete S.cfg.general.guide; delete STATE.cfg.general.guide; showTab('home'); updateGuide();
       ok($('#guide').classList.contains('hidden'), 'an install from before the guide (no key) gets it');
-      wizard(true); $('#wz-next').click(); $('#wz-next').click(); $('#wz-next').click(); await wait(60);
+      showTab('fans'); wizard(true); sent.length = 0; $('#wz-next').click(); await wait(60);
+      ok($('#wizard').classList.contains('hidden') && tab === 'home' && sent.filter(o => o.cmd === 'scan').length === 1, 'the welcome did not end on Home with a search: ' + tab);
       ok(cv('general', 'guide') === 'dev' && !$('#guide').classList.contains('hidden'), 'the welcome did not hand over: ' + cv('general', 'guide'));
       ok($('#home-first').classList.contains('hidden'), 'the empty Home card shows beside the guide');
       ok(gdH() === t('gd.dev.h') && $('#guide .gd-prog').textContent === t('gd.prog', 1, gdSteps().length), 'step 1: ' + gdH());
@@ -2593,7 +2532,7 @@
       await fresh();
       const dev = (id, kind, name, cap) => ({ id, kind, title: kind, name, host: '127.0.0.1', sub: id, leds: 8, per_led: 1, online: 1, enabled: 1, cap, info: '' });
       await gdSet([dev(61, 'razer', 'BlackWidow'), dev(62, 'openrgb', 'Razer BlackWidow V3', 3), dev(63, 'openrgb', 'ENE DRAM', 1)], 'dev');
-      ok(gdSteps().join() === 'dev,path,test,try,save', 'no path step for a pair: ' + gdSteps());
+      ok(gdSteps().join() === 'dev,path,test', 'no path step for a pair: ' + gdSteps());
       gd('next').click(); await wait(40);
       ok(gdH() === t('gd.path.h') && $$('#guide [data-gp]').length === 1, 'not one pair offered');
       ok($('#guide .gd-pair .hint')?.textContent === t('gd.p.rec', 'BlackWidow', t('drive.3')), 'no hint for a static-only OpenRGB device');
@@ -2604,7 +2543,7 @@
       STATE.ext.devs[1].cap = 1; STATE.ext.devs[1].same = 0; setCfg('dev.62', 'same', ''); emit(STATE); await wait(80);
       ok(!$('#guide .gd-pair .hint'), 'a hint from the name alone');
       await gdSet([dev(63, 'openrgb', 'ENE DRAM', 1)], 'dev');
-      ok(gdSteps().join() === 'dev,test,try,save', 'a path step with no pair');
+      ok(gdSteps().join() === 'dev,test', 'a path step with no pair');
       noHw();
     } finally { await gdBack(k); }
   });
@@ -2631,7 +2570,7 @@
       const dev = (id, kind, name, x) => Object.assign({ id, kind, title: kind, name, host: '10.0.0.' + id, sub: -1, leds: 8, per_led: 1, online: 1, enabled: 1, info: '' }, x);
       await gdSet([dev(1, 'wled', 'Strip'), dev(2, 'openrgb', 'Board', { cap: 3 }), dev(3, 'openrgb', 'Dead', { cap: 4 }), dev(4, 'tryx', 'Cooler'), dev(11, 'elgato', 'Key Light')], 'test');
       const shows = () => [...$$('#guide [data-g="show"]')].map(b => b.dataset.id), show = id => $(`#guide [data-g="show"][data-id="${id}"]`);
-      // a white light takes the test too (a soft brightness step, preview.h pv_test_level); a screen and an unsupported one go to their card
+      // a white light takes the test too (a soft brightness step, testlight.h); a screen and an unsupported one go to their card
       ok(shows().join() === '1,2,11', 'the test offered for ' + shows());
       ok($('#guide').textContent.includes(t('gd.t.screen')) && $$('#guide [data-g="card"]').length === 2, 'the screen and the unsupported one not sent to their card');
       const tests = () => sent.filter(o => o.cmd === 'dev_test').map(o => o.zone);
@@ -2737,59 +2676,6 @@
     } finally { await gdBack(k); }
   });
 
-  test('guide try step: the devices taking part, Put back with the effect off, Keep once, a full settings file, a change by hand, a late Put back, leaving and closing', async () => {
-    const k = gdKeep(), fx0 = [STATE.effect, STATE.cfg.general.effect];
-    try {
-      await fresh();
-      const dev = (id, kind, name, x) => Object.assign({ id, kind, title: kind, name, host: '10.0.0.' + id, sub: -1, leds: 8, per_led: 1, online: 1, enabled: 1, info: '' }, x);
-      await gdSet([dev(1, 'wled', 'Strip'), dev(2, 'openrgb', 'Board', { cap: 3 })], 'try');
-      ok(gdSteps().join() === 'dev,test,try,save' && gdH() === t('gd.try.h'), 'no try step: ' + gdSteps());
-      const pv = () => sent.filter(o => o.cmd === 'preview').map(o => o.zones), txt = () => $('#guide').textContent;
-      ok(txt().includes(t('gd.y.in')) && txt().includes('Strip') && txt().includes('Board') && gd('try').classList.contains('primary'), 'the devices taking part not listed');
-      // the effect off: Put back leaves it off (the core drops the overlay, preview.h)
-      STATE.effect = 'off'; emit(STATE); await wait(60);
-      sent.length = 0; gd('try').click(); await wait(80);
-      ok(pv().join('|') === 'zone.dev1,zone.dev2' && gdSt() === t('gd.y.on') && document.activeElement === gd('keep'), 'Try: ' + pv() + ' / ' + gdSt());
-      ok(gd('keep').classList.contains('primary') && gd('revert') && !gd('next'), 'not Keep / Put back while it is on');
-      gd('revert').click(); await wait(80);
-      ok(pv().join('|') === 'zone.dev1,zone.dev2|' && STATE.preview === '' && STATE.effect === 'off' && gdSt() === t('gd.y.back'), 'Put back: ' + pv() + ' / ' + STATE.effect);
-      ok(!sent.some(o => /^effect$|^power$|^brightness$|^preview_keep$/.test(o.cmd) || o.cmd === 'set' && /^zone\./.test(o.s)), 'Put back wrote something: ' + JSON.stringify(sent));
-      ok(document.activeElement === gd('next') && gd('next').classList.contains('primary'), 'Next not the way on');
-      // a change by hand (the tray, the phone, a scenario) ends it in the core: told, and a late Put back changes nothing
-      sent.length = 0; gd('try').click(); await wait(80);
-      send({ cmd: 'effect', id: 'flow' }); emit(STATE); await wait(60);
-      ok(gdSt() === t('gd.y.ended') && !gd('revert') && !gd('keep'), 'a change by hand not told: ' + gdSt());
-      const n = sent.length; gdPvEnd(); await wait(40);
-      ok(sent.length === n && STATE.effect === 'flow', 'a late Put back sent ' + JSON.stringify(sent.slice(n)));
-      // Keep: once, whatever the clicks; told only on the core's answer
-      sent.length = 0; gd('try').click(); await wait(80); gd('keep').click(); gd('keep').click(); await wait(10);
-      ok(sent.filter(o => o.cmd === 'preview_keep').length === 1 && gdSt() === t('gd.y.keeping') && gd('keep').disabled, 'Keep: ' + JSON.stringify(sent));
-      await wait(100);
-      ok(gdSt() === t('gd.y.kept') && S.cfg['zone.dev1']?.mode === 'white' && S.cfg['zone.dev2']?.mode === 'white', 'kept: ' + gdSt());
-      // the settings file full: said, nothing kept
-      window.mockKeepFail = 1; delete STATE.cfg['zone.dev1']; delete STATE.cfg['zone.dev2']; emit(STATE); await wait(40);
-      gd('try').click(); await wait(80); gd('keep').click(); await wait(120);
-      ok(gdSt() === t('gd.y.full') && $('#guide .gd-st.bad') && !S.cfg['zone.dev1'] && gd('try'), 'a full settings file: ' + gdSt());
-      window.mockKeepFail = 0;
-      // no answer from the core: not shown as on
-      sent.length = 0; gd('try').click(); await wait(80); STATE.preview = S.preview = ''; GUIDE.pvSeen = 0; GUIDE.pvAt -= 7000; updateGuide();
-      ok(gdSt() === t('gd.y.noans') && $('#guide .gd-st.bad'), 'no answer: ' + gdSt());
-      // a device lost during it: named, the others go on
-      gd('try').click(); await wait(80); STATE.ext.devs[1].online = 0; emit(STATE); await wait(60);
-      ok(gdSt().includes(t('gd.y.lost', 'Board')) && gd('keep') && $('#guide .gd-st.bad'), 'a lost device not named: ' + gdSt());
-      STATE.ext.devs[1].online = 1; emit(STATE); await wait(40);
-      // leaving Home, Back and closing the window put it back
-      sent.length = 0; showTab('devices'); await wait(20);
-      ok(pv().join('|') === '', 'leaving Home left it on: ' + pv());
-      showTab('home'); sent.length = 0; gd('try').click(); await wait(80); gd('back').click(); await wait(20);
-      ok(pv().join('|') === 'zone.dev1,zone.dev2|' && cv('general', 'guide') === 'test', 'Back left it on: ' + pv());
-      setCfg('general', 'guide', 'try'); updateGuide();
-      sent.length = 0; gd('try').click(); await wait(80); dispatchEvent(new Event('pagehide')); await wait(20);
-      ok(pv().join('|') === 'zone.dev1,zone.dev2|', 'closing the window left it on: ' + pv());
-      noHw();
-    } finally { window.mockKeepFail = 0; [STATE.effect, STATE.cfg.general.effect] = fx0; delete STATE.cfg['zone.dev1']; delete STATE.cfg['zone.dev2']; await gdBack(k); }
-  });
-
   test('guide with only haku\'s own memory and MSI: found, testable, continue; an unclear or given-back one is explained; none goes on without lights', async () => {
     const k = gdKeep();
     try {
@@ -2818,7 +2704,7 @@
       await gdSet([], 'dev'); gd('scan').click(); await wait(400);
       ok(gdSt() === t('gd.d.none') && gd('next') && gd('next').textContent === t('gd.d.go'), 'no way on without lights: ' + gdSt());
       gd('next').click(); await wait(40);
-      ok(gdH() === t('gd.test.h') && $('#guide').textContent.includes(t('gd.t.none')) && gd('next'), 'continue without lights did not reach the next step');
+      ok(cv('general', 'guide') === 'done' && $('#guide').classList.contains('hidden') && !$('#guide').textContent.includes(t('gd.done.h')), 'without lights it did not just end');
       window.mockScanStuck = 1; await gdSet([], 'dev'); gd('scan').click(); await wait(30); GUIDE.scanAt -= 31000; updateGuide();
       ok(gdSt() === t('gd.d.err') && gd('next') && gd('next').textContent === t('gd.d.go'), 'a search error leaves no way on');
       ok(!sent.some(o => o.cmd === 'set' && /^zone\.|^layout$/.test(o.s)), 'the guide changed the lighting settings: ' + JSON.stringify(sent));
@@ -2826,51 +2712,69 @@
     } finally { await gdBack(k); }
   });
 
-  test('guide save step: a new profile only, sent once, the name kept on an error, done only when the core has it; tips', async () => {
-    const k = gdKeep(), before = profiles().map(p => p.id + p.name);
-    let made = 0;
+  test('guide: the last step ends it with one confirmation, in the page\'s language; an effect next, or Close; steps of older versions are over', async () => {
+    const k = gdKeep();
     try {
-      await fresh(); await gdSet(STATE.ext.devs, 'save', { sticks: 2, ram_src: [0, 0] });
-      ok($('#gd-name').value === gdName() && !profiles().some(p => p.name === $('#gd-name').value), 'the suggested name is taken: ' + $('#gd-name').value);
-      window.mockSaveFail = 1; $('#gd-name').value = 'My setup'; $('#gd-name').focus();
-      key($('#gd-name'), 'Enter'); gd('save').click(); gd('save').click(); await wait(20);
-      const saves = sent.filter(o => o.cmd === 'profile_save');
-      ok(saves.length === 1 && saves[0].id === '0' && saves[0].name === 'My setup', 'saves sent: ' + JSON.stringify(saves));
-      ok(gdSt() === t('gd.s.saving') && gd('save').disabled && !$('#guide').textContent.includes(t('gd.done.h')), 'shown done before the core has it');
-      await wait(100);   // the core's refusal (prof.err 1): said at once, not after the wait
-      ok(gdSt() === t('prof.err.write') && $('#guide .gd-st.bad') && $('#gd-name').value === 'My setup' && gd('save').textContent === t('gd.s.retry'), 'the refusal: ' + gdSt());
-      ok(profiles().length === before.length, 'a profile shows that the core did not save');
-      // a core that says nothing: after the wait the same retry
-      window.mockSaveFail = 'silent'; gd('save').click(); await wait(100);
-      ok(gdSt() === t('gd.s.saving'), 'no answer yet, not saving: ' + gdSt());
-      GUIDE.saving.at -= 7000; updateGuide();
-      ok(gdSt() === t('gd.s.fail', PROFILE_MAX) && $('#gd-name').value === 'My setup' && gd('save').textContent === t('gd.s.retry'), 'the error: ' + gdSt());
-      window.mockSaveFail = 0; gd('save').click(); await wait(200); made = 1;
-      ok(gdH() === t('gd.done.h') && $('#guide').textContent.includes(t('gd.done.t', 'My setup') + ' ' + t('gd.done.devs', gdCan().map(x => x.name).join(', '))) && cv('general', 'guide') === 'done', 'not done: ' + gdH());
-      ok(before.every(x => profiles().some(p => p.id + p.name === x)) && profiles().length === before.length + 1, 'the profiles there were changed');
-      ok(document.activeElement === $('#gd-h'), 'the focus is not on the confirmation');
-      // the names are the page's language now, not the one they were saved in ("ENE · 2 pcs" stayed English)
+      await fresh(); await gdSet(STATE.ext.devs, 'test');
+      ok(gd('next').textContent === t('gd.s.finish'), 'the last step does not say it ends: ' + gd('next').textContent);
+      gd('next').click(); await wait(40);
+      ok(gdH() === t('gd.done.h') && cv('general', 'guide') === 'done' && document.activeElement === $('#gd-h'), 'not done, or the focus elsewhere: ' + gdH());
+      ok(!sent.some(o => /^profile|^effect$/.test(o.cmd) || o.cmd === 'set' && !(o.s === 'general' && o.k === 'guide')), 'it changed something: ' + JSON.stringify(sent));
       $('#lang button[data-v="ru"]').click(); await wait(100);
-      ok(gdCan().some(x => x.id === 'ram') && $('#guide').textContent.includes(t('gd.done.devs', gdCan().map(x => x.name).join(', '))) && $('#guide').textContent.includes(t('chip.pcs')) && t('chip.pcs') !== 'pcs', 'the devices not in the new language');
+      ok(gdH() === STR.ru['gd.done.h'], 'the confirmation not in the new language: ' + gdH());
       $('#lang button[data-v="en"]').click(); await wait(100);
-      gd('tip-prof').click(); await wait(20);
-      ok(!gd('tip-prof') && document.activeElement === gd('tip-tray'), 'the first tip not gone or the focus lost');
-      gd('tip-tray').click(); await wait(20);
-      ok($('#guide').classList.contains('hidden') && document.activeElement === $('#prof-btn'), 'the tips did not end it');
-      // all profiles taken: nothing is written, only a way to them
-      const add = []; for (let n = 1; profiles().length < PROFILE_MAX; n++) if (!S.cfg['profile.' + n]?.name) { STATE.cfg['profile.' + n] = { name: 'P' + n }; add.push(n); emit(STATE); await wait(30); }
-      setCfg('general', 'guide', 'save'); updateGuide();
-      ok(!$('#gd-name') && gd('prof') && gd('finish') && !gd('save'), 'a save offered with every profile taken');
-      add.forEach(n => delete STATE.cfg['profile.' + n]);
-    } finally {
-      if (made) Object.keys(STATE.cfg).forEach(s => { if (STATE.cfg[s].name === 'My setup' && /^profile\./.test(s)) delete STATE.cfg[s]; });
-      await gdBack(k);
-    }
+      gd('close').click(); await wait(20);
+      ok($('#guide').classList.contains('hidden') && document.activeElement === $('.home-help button'), 'Close did not end it, or lost the focus');
+      setCfg('general', 'guide', 'test'); updateGuide(); gd('next').click(); await wait(40); gd('fx').click(); await wait(20);
+      ok(tab === 'effects' && $('#guide').classList.contains('hidden'), 'Choose an effect did not open Lighting');
+      showTab('home');
+      for (const s of ['try', 'save']) { setCfg('general', 'guide', s); updateGuide(); ok($('#guide').classList.contains('hidden'), 'an older version\'s step ' + s + ' shown'); }
+      // Nanoleaf, AiDot and Tuya are signed in on the Devices page
+      await gdSet([], 'dev'); gd('pair').click(); await wait(100);
+      ok(SHEET.kind === 'add' && $('#accounts').offsetParent, 'no way to the sign-ins');
+      noHw();
+    } finally { await gdBack(k); if (SHEET.kind) closeSheet(); showTab('home'); }
+  });
+
+  test('the language: every page is drawn anew at once, nothing stays in the old one', async () => {
+    await fresh();
+    const left = {};
+    try {
+      $('#lang button[data-v="en"]').click(); await wait(100);
+      // texts that are only in English: same in Russian (names, units) says nothing
+      const only = new Set(Object.keys(STR.en).filter(k => STR.en[k] !== STR.ru[k] && !/[<{]/.test(STR.en[k]) && /[a-z]{3}/.test(STR.en[k])).map(k => STR.en[k]));
+      Object.values(STR.ru).forEach(v => only.delete(v));
+      S.ext.devs.concat(S.bulbs).forEach(d => only.delete(d.name));   // names are the user's
+      for (const p of ['home', 'effects', 'devices', 'fans', 'settings']) {
+        $('#lang button[data-v="en"]').click(); showTab(p); await wait(60); $('#lang button[data-v="ru"]').click(); await wait(60);
+        const w = document.createTreeWalker($('.app') || document.body, NodeFilter.SHOW_TEXT); let n;
+        while ((n = w.nextNode())) { const s = n.textContent.trim(); if (only.has(s) && n.parentElement.checkVisibility()) (left[p] = left[p] || new Set()).add(s); }
+      }
+    } finally { $('#lang button[data-v="en"]').click(); await wait(60); showTab('home'); }
+    ok(!Object.keys(left).length, Object.entries(left).map(([p, s]) => p + ': ' + [...s].join(' | ')).join('; '));
+  });
+
+  test('devices: a tile names only what is out of the ordinary; the rare filters open on their button and close with it', async () => {
+    await fresh(); showTab('devices'); $('#cat-reset').click();
+    try {
+      ok($$('#cat-grid .cat-tile').some(x => !x.querySelector('.cat-st') && !x.querySelector('.cat-own')), 'no plain tile');
+      ok(!$('#cat-grid .cat-st.st-on') && !/\d+\.\d+\.\d+\.\d+/.test($('#cat-grid').textContent) && !$('#cat-count').textContent, 'a chip for the usual, an address or a count shown');
+      const d = STATE.ext.devs.find(x => /^\d+\./.test(x.host) && x.host !== '127.0.0.1');
+      $('#cat-q').value = d.host; $('#cat-q').dispatchEvent(new Event('input')); await wait(60);
+      ok($$('#cat-grid .cat-tile').length >= 1 && $('#cat-grid').textContent.includes(d.name), 'not found by its address');
+      $('#cat-reset').click();
+      const b = $('#cat-filter'), more = $('#cat-more'), st = $('#cat-state');
+      ok(more.classList.contains('hidden') && b.getAttribute('aria-expanded') === 'false', 'the rare filters are open');
+      b.click(); st.value = 'off'; st.dispatchEvent(new Event('change'));
+      ok(!more.classList.contains('hidden') && b.querySelector('b').textContent === '1' && $('#cat-count').textContent, 'a filter on is not marked');
+      b.click();
+      ok(more.classList.contains('hidden') && !CAT.state && !$('#cat-count').textContent, 'folded, yet still filtering');
+    } finally { $('#cat-reset').click(); showTab('home'); }
   });
 
   test('guide: every string in every language, the remote window never shows it', async () => {
     const used = new Set((await (await fetch('app.js')).text()).match(/'gd\.[a-z.]*[a-z]'/g).map(s => s.slice(1, -1)));
-    for (const s of ['dev', 'path', 'test', 'try', 'save', 'done']) { used.add('gd.' + s + '.h'); if (s !== 'done') used.add('gd.' + s + '.t'); }
+    for (const s of ['dev', 'path', 'test', 'done']) { used.add('gd.' + s + '.h'); if (s !== 'done') used.add('gd.' + s + '.t'); }
     ['dark', 'blink', 'other', 'colour'].forEach(p => { used.add('gd.pr.' + p); used.add('gd.pr.' + p + '.t'); });
     const miss = ['en', 'ru', 'fr'].flatMap(l => [...used].filter(x => !STR[l][x]).map(x => l + ':' + x));
     ok(!miss.length, 'missing: ' + miss.join(' '));
@@ -2933,6 +2837,11 @@
     ok(keys() === order, 'the order moved on an update');
     ok(['Times Gate', 'TimesFrame'].every(n => CATV.some(x => x.name === n && x.brand === 'Divoom')), 'two of one brand merged');
     const bed = CATV.find(x => x.name === 'Bedside');
+    openSheet(bed, 0, 0);
+    ok(!$('#sheet-why').classList.contains('hidden') && $('#sheet-ident').classList.contains('hidden'), 'its card has no way to the reason');
+    $('#sheet-why').click(); await wait(30);
+    ok(!SHEET.kind && $('#help-offline').open, 'the card does not lead to its help');
+    $('#help-offline').open = false; showTab('devices'); await wait(30);
     ok(bed && bed.state === 'offline' && $(`.cat-tile[data-key="${bed.key}"]`).dataset.st === 'offline', 'a bulb that does not answer left the catalogue');
     ok(CATV.find(x => x.k === 'ram').where === 'pc' && CATV.filter(x => x.k === 'bulb').every(x => x.where === 'room'), 'PC or room wrong');
     q.focus(); q.value = '300183039'; q.dispatchEvent(new Event('input'));
@@ -3052,11 +2961,14 @@
     await fresh(); showTab('devices'); $('#cat-reset').click();
     const z = 'zone.gpu', keep = { effect: cv(z, 'effect', ''), mode: cv(z, 'mode', ''), palette: cv(z, 'palette', '') }, tile = () => $('.cat-tile[data-key="gpu"]');
     try {
-      ok(keep.effect && tile().querySelector('.cat-own.on') && tile().querySelector('.cat-revert'), 'its own effect not shown');
-      tile().querySelector('.cat-revert').click();
+      ok(keep.effect && tile().querySelector('.cat-own.on') && !tile().querySelector('.cat-revert'), 'its own effect not shown');
+      tile().querySelector('.cat-open').click(); await wait(80);
+      const rv = $('#sheet .zrevert'); ok(rv, 'no way back to the common lighting in its card'); rv.click();
       ok(cv(z, 'effect', '') === '' && cv(z, 'mode', '') === 'effect' && cv(z, 'palette', '') === keep.palette, 'more than the inheritance changed: ' + cv(z, 'palette', ''));
-      ok(!tile().querySelector('.cat-own.on') && !tile().querySelector('.cat-revert') && tile().querySelector('.cat-own').textContent === t('cat.global'), 'the tile still says its own');
-    } finally { setCfg(z, 'effect', keep.effect); setCfg(z, 'mode', keep.mode); }
+      ok(!tile().querySelector('.cat-own') && !$('#sheet .zrevert'), 'the tile or its card still says its own');
+      closeSheet();
+      const hs = $$('.cat-tile').map(x => x.offsetHeight); ok(Math.max(...hs) - Math.min(...hs) <= 2, 'tiles of different heights: ' + hs);
+    } finally { closeSheet(); setCfg(z, 'effect', keep.effect); setCfg(z, 'mode', keep.mode); }
   });
 
   test('devices: a tile opens its own card in the sheet; on close the card goes home and the focus back to the tile', async () => {
@@ -3252,7 +3164,7 @@
   test('effects: each one once in a named group, no empty group, every card with its name, line, preview and needs', async () => {
     await fresh(); fxOpen();
     const cards = $$('#fx-grid .fx[data-id]'), ids = cards.map(b => b.dataset.id);
-    ok(new Set(ids).size === ids.length && S.effects.every(e => ids.includes(e.id)), 'cards: ' + ids.join(','));
+    ok(new Set(ids).size === ids.length && S.effects.every(e => ids.includes(e.id) === (e.id !== 'off')), 'cards: ' + ids.join(','));
     for (const id of ['pendulum', 'interference', 'steps', 'twinkle', 'meteor']) ok(ids.includes(id), id + ' missing');
     for (const h of $$('#fx-grid .fx-head')) {
       const n = cards.filter(b => h.dataset.g === 'fav' ? favs().includes(b.dataset.id) : !favs().includes(b.dataset.id) && (FX_GROUP[b.dataset.id] || 'waves') === h.dataset.g).length;
@@ -4093,7 +4005,6 @@
     ok(st() !== '' && !st().includes(t('home.sum.lit', lit0, total)) && st().includes(t('home.sum.lit', lit0 - 1, total)), 'its own lighting is not haku\'s: ' + st());
     d.own = 0; updateHome(); ok(before >= 1, 'a lit device in the mock');
     $('#home-go-fx').click(); ok($('#tab-effects').classList.contains('active'), 'Lighting opens Lighting');
-    showTab('home'); $('#home-go-dev').click(); ok($('#tab-devices').classList.contains('active'), 'Devices opens Devices');
     showTab('home');
     ok(['en', 'ru', 'fr'].every(l => STR[l]['home.sum.lit']), 'a language misses the summary');
     const none = JSON.parse(JSON.stringify(STATE));
@@ -4122,68 +4033,6 @@
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(30);
     ok($('#pdlg').classList.contains('hidden') && document.activeElement === save, 'Escape gives it back: ' + (document.activeElement.id || document.activeElement.tagName));
     tab(false); ok(true, 'no modal: Tab left alone');
-  });
-
-  test('voice control: hidden without it, set up with progress, the last command shown as text, wake and language saved, locked without Pro', async () => {
-    await fresh();
-    const was = S.voice, wasPro = S.pro, st = () => $('#voice-status');
-    const hid = id => $(id).classList.contains('hidden');
-    try {
-      S.voice = null; updateVoice();
-      const rows = () => $$('[data-hk^="voice"]').map(b => b.parentElement.classList.contains('hidden'));
-      ok(hid('#voice-card') && rows().length === 2 && rows().every(h => h), 'the open build shows voice control');
-      ok(!$('#brand').classList.contains('talk') && !$('#logo').hasAttribute('role'), 'the open build: the logo is a button');
-      S.voice = { pro: 1, ready: 0, wake: 0, lang: '', setup: 0, pct: 0, serr: '', mic: 0, state: 0, err: '', heard: '', did: '', arg: '', seq: 0 };
-      updateVoice();
-      ok(!hid('#voice-card') && rows().every(h => !h), 'not shown with it');
-      ok(!hid('#voice-setup') && hid('#voice-listen') && $('#voice-wake').disabled && st().textContent === t('voice.none'), 'before the setup: ' + st().textContent);
-      $('#voice-setup').click();
-      ok(sent.some(o => o.cmd === 'voice_setup') && $('#voice-setup').disabled && !hid('#voice-bar'), 'the setup did not start');
-      S.voice = { ...S.voice, setup: 4, pct: 37 }; updateVoice();
-      ok(st().textContent === t('voice.st.4', 37) && $('#voice-bar i').style.width === '37%', 'the model download: ' + st().textContent);
-      S.voice = { ...S.voice, setup: 6, serr: 'verify' }; updateVoice();
-      ok(st().textContent === t('voice.serr.verify') && st().classList.contains('bad') && $('#voice-setup span').textContent === t('ai.retry') && !$('#voice-setup').disabled, 'a failed setup: ' + st().textContent);
-      S.voice = { ...S.voice, ready: 1, setup: 5, serr: '', heard: 'Haku, <b>gaming</b>', did: 'profile', arg: 'Gaming' }; updateVoice();
-      ok(hid('#voice-setup') && !hid('#voice-listen') && hid('#voice-bar') && !$('#voice-wake').disabled, 'set up: the buttons are wrong');
-      ok($('#voice-said').textContent === t('voice.heard', 'Haku, <b>gaming</b>') + ' → ' + t('voice.did.profile', 'Gaming') && !$('#voice-said b'), 'what was heard: ' + $('#voice-said').innerHTML);
-      $('#voice-listen').click(); ok(sent.some(o => o.cmd === 'voice_listen'), 'Listen sent nothing');
-      // the logo held down: push to talk, with the waves while it listens; Space or Enter from the keyboard
-      const lg = $('#logo'), br = $('#brand'), pe = n => lg.dispatchEvent(new PointerEvent(n, { bubbles: true, button: 0, pointerId: 1 }));
-      ok(br.classList.contains('talk') && lg.getAttribute('role') === 'button' && lg.tabIndex === 0 && lg.getAttribute('aria-label') === t('voice.hold') && !lg.hasAttribute('aria-hidden'), 'the logo is not a button');
-      sent.length = 0; pe('pointerdown');
-      ok(sent.some(o => o.cmd === 'voice_hold' && o.on === 1) && br.classList.contains('listen'), 'holding the logo does not listen');
-      wavesLevel(80); ok(WV.lvl === .8 && WV.on, 'the level is not kept for the waves');
-      pe('pointerup');
-      ok(sent.some(o => o.cmd === 'voice_hold' && o.on === 0) && !br.classList.contains('listen'), 'letting go: ' + JSON.stringify(sent));
-      S.voice = { ...S.voice, state: 1 }; updateVoice(); ok(br.classList.contains('listen'), 'the hotkey listening shows no waves');
-      S.voice = { ...S.voice, state: 2 }; updateVoice();
-      sent.length = 0; pe('pointerdown'); ok(!sent.length && br.classList.contains('think'), 'held while it thinks: ' + JSON.stringify(sent));
-      S.voice = { ...S.voice, state: 0 }; updateVoice();
-      sent.length = 0; lg.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); lg.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, repeat: true }));
-      lg.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
-      ok(sent.filter(o => o.cmd === 'voice_hold').map(o => o.on).join() === '1,0', 'Space on the logo: ' + JSON.stringify(sent));
-      sent.length = 0; pe('pointerdown'); S.voice = { ...S.voice, setup: 4 }; updateVoice();
-      ok(sent.filter(o => o.cmd === 'voice_hold').map(o => o.on).join() === '1,0' && !WV.held && !br.classList.contains('listen'), 'held when voice went: ' + JSON.stringify(sent));
-      pe('pointerup'); S.voice = { ...S.voice, setup: 5 }; updateVoice();
-      ok(sent.filter(o => o.cmd === 'voice_hold').length === 2, 'let go after: ' + JSON.stringify(sent));
-      S.voice = { ...S.voice, state: 2 }; updateVoice();
-      ok($('#voice-listen').disabled && st().textContent === t('voice.thinking'), 'while it thinks: ' + st().textContent);
-      S.voice = { ...S.voice, state: 0, err: 'nomic' }; updateVoice();
-      ok(st().textContent === t('voice.err.nomic') && st().classList.contains('bad') && !$('#voice-listen').disabled, 'no microphone: ' + st().textContent);
-      S.voice = { ...S.voice, err: 'unknown', did: 'unknown', arg: '' }; updateVoice();
-      ok(!st().classList.contains('bad') && $('#voice-said').textContent.endsWith(' → ' + t('voice.did.unknown')), 'not understood: ' + $('#voice-said').textContent);
-      const w = $('#voice-wake'); w.checked = true; w.dispatchEvent(new Event('change'));
-      ok(sets('voice', 'wake').some(o => o.v === '1') && w.checked, 'answering to Haku is not saved');
-      const l = $('#voice-lang');
-      ok(l.options.length === 4 && l.options[0].text === t('voice.lang.auto') && l.value === '', 'the languages: ' + [...l.options].map(o => o.value));
-      l.value = 'ru'; l.dispatchEvent(new Event('change'));
-      ok(sets('voice', 'lang').some(o => o.v === 'ru'), 'the language is not saved');
-      S.pro = { ...(S.pro || {}), on: 0 }; updateVoice();
-      ok(st().textContent === t('ha.pro') && hid('#voice-listen') && hid('#voice-setup') && w.disabled && l.disabled && !$('#voice-badge').classList.contains('on') && !$('#voice-said').textContent,
-        'without Pro: ' + st().textContent);
-      sent.length = 0; pe('pointerdown');
-      ok(!br.classList.contains('talk') && !lg.hasAttribute('role') && lg.getAttribute('aria-hidden') === 'true' && !sent.length, 'without Pro the logo listens');
-    } finally { S.voice = was; S.pro = wasPro; setCfg('voice', 'wake', '0'); setCfg('voice', 'lang', ''); updateVoice(); }
   });
 
   test('wallpapers: hidden in the open build, found pictures as buttons, one set, the old one put back, locked without Pro', async () => {
@@ -4238,10 +4087,41 @@
     } finally { S.discord = was; setCfg('discord', 'on', '0'); updateDiscord(); }
   });
 
-  const only =decodeURIComponent(location.hash.slice(1));   // ?mock&test#TRYX: only the tests whose name has it
+  test('home: a look is tried on in the picture alone; what would not follow keeps its colours; leaving brings the real light back; a click lights it', async () => {
+    await fresh(); showTab('home'); await wait(80);
+    const R = $('#home-rail'), tile = R.querySelector('[data-id="fire"]'), over = (el, pt) => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: pt }));
+    ok(tile && !tile.classList.contains('on') && !R.querySelector('[data-id="off"], [data-id="custom"], [data-id="screen"]'), 'the row: ' + [...R.children].map(b => b.textContent));
+    ok(BUILTIN.every(B => R.querySelector(`[data-builtin="${B.id}"]`)) && presets().every(P => R.querySelector(`[data-preset="${P.id}"]`)), 'a ready-made look or a preset is missing');
+    const n = sent.length, was = S.effect, h = HERO.hits.find(x => x.k === 'ext' && tryFollows(x)), z = h.zone;
+    over(tile, 'touch'); await wait(200); ok(!TRY.on, 'a finger tries a look on instead of lighting it');
+    try {
+      over(tile, 'mouse'); await until(() => TRY.on && $('#home-sum-fx').textContent === fxName('fire'), 'the look tried on');
+      ok($('#home-sum-st').textContent === t('rail.try') && S.effect === was, 'not said to be a try, or the effect changed');
+      const T = tryTarget(TRY.on, 1);
+      ok(T.ext[h.i].join() !== (TRY.real.ext[h.i] || []).join(), 'a device that follows shows no change');
+      STATE.cfg[z] = Object.assign({}, STATE.cfg[z], { effect: 'lava' }); setCfgLocal(z, 'effect', 'lava');
+      ok(!tryFollows(h) && (tryTarget(TRY.on, 1).ext[h.i] || []).join() === (TRY.real.ext[h.i] || []).join(), 'a device on its own effect is tried on too');
+      delete STATE.cfg[z].effect; setCfgLocal(z, 'effect', '');
+      R.dispatchEvent(new PointerEvent('pointerleave')); ok(!TRY.on && $('#home-sum-fx').textContent.startsWith(fxName(was)), 'still says the look after leaving');
+      await until(() => !TRY.raf, 'the fade back ending'); await wait(120);
+      ok(!sent.slice(n).some(o => ['effect', 'preset', 'brightness'].includes(o.cmd)), 'a try reached the lights: ' + JSON.stringify(sent.slice(n)));
+      over(tile, 'mouse'); await until(() => TRY.on, 'tried again'); showTab('settings'); await until(() => !TRY.on && !TRY.raf, 'the try ending with the page'); showTab('home');
+      tile.click(); ok(sent.some(o => o.cmd === 'effect' && o.id === 'fire') && S.effect === 'fire' && tile.classList.contains('on') && !TRY.on, 'a click did not light it');
+    } finally { tryOn(null); fxPick(was); }
+  });
+
+  test('Home Assistant: the address and the login show only once it is switched on', async () => {
+    await fresh(); const was = cv('mqtt', 'on', '0'), f = $('.ha-fields');
+    try {
+      for (const v of ['0', '1', '0']) { setCfg('mqtt', 'on', v); updateHa(); ok(f.classList.contains('hidden') === (v === '0'), 'switch at ' + v); }
+    } finally { setCfg('mqtt', 'on', was); updateHa(); }
+  });
+
+  const only = decodeURIComponent(location.hash.slice(1)), part = /^(\d+)\/(\d+)$/.exec(only);   // ?mock&test#TRYX: only the tests whose name has it; #2/4: the second quarter of them all
   setCfg('general', 'ui_motion', '1'); applyMotion();   // the tests move whatever this Windows says about motion
-  for (const [name, fn] of tests) {
-    if (only && !name.includes(only)) continue;
+  const cut = n => Math.round(tests.length * n / part[2]);
+  for (const [name, fn] of part ? tests.slice(cut(part[1] - 1), cut(part[1])) : tests) {
+    if (only && !part && !name.includes(only)) continue;
     document.title = 'running: ' + name;   // what a run that never ends was on (tools/sim/ui-tests.ps1 prints it)
     try { await fn(); log.push('ok   ' + name); }
     catch (e) { R.failed++; log.push('FAIL ' + name + ': ' + e.message); if (e.broken) { log.push('FAIL the run stopped: the page is left broken'); break; } }

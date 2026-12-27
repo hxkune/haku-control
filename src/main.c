@@ -5,7 +5,7 @@
 // Unchanged frames are not sent, and the loop slows down to 5 Hz while nothing changes.
 #include "devices.h"   // common.h, and https_download / sha256_hex
 #include "xfade.h"
-#include "preview.h"
+#include "testlight.h"
 #include "safetmp.h"
 #include <shellapi.h>
 #include <stdarg.h>
@@ -52,7 +52,7 @@ static int sleeping, pro_off;   // the Wi-Fi lights are let go of: PC asleep / n
 #define SAVE_TIMER   1
 #define AUTO_TIMER   2   // profiles switched by the programs running and by the clock (every 3 s)
 #define RULES_TIMER  3   // a scenario's steps: its waits and fades (5 a second, only while some are left)
-enum { HK_NEXT = 1, HK_PREV, HK_OFF, HK_BUP, HK_BDOWN, HK_PROFILE_NEXT, HK_VOICE, HK_VOICE_WAKE, HK_PROFILE = 100 /* + profile number */ };
+enum { HK_NEXT = 1, HK_PREV, HK_OFF, HK_BUP, HK_BDOWN, HK_PROFILE_NEXT, HK_PROFILE = 100 /* + profile number */ };
 
 static const char default_ini[] =
 "; haku control settings. The file is re-read automatically after it is saved.\r\n"
@@ -179,15 +179,6 @@ static volatile LONG cal_from, cal_n, cal_rev;          // 3: the ends of one co
 static volatile LONG test_zone = -1, test_at;   // the first-run guide's test: that zone shows one steady colour
 #define TEST_MS      60000    // ended by the window, or by itself when the window is gone
 static volatile LONG test_white;   // the tested zone is a white-only light: a gentle level step instead of green
-static preview_t pv;               // the guide's "Evening light" (preview.h)
-// ends it; the log says how, since what the lights show is not logged (checks on real lights go by the log)
-static unsigned long long pv_stop(const char *how) {
-    int had = pv.zones != 0;
-    unsigned long long m = pv_end(&pv, GetTickCount());
-    if (m && how) logf_("preview ended: %s", how);
-    else if (!m && had) logf_("preview had ended by itself (%d s)", PV_MS / 1000);
-    return m;
-}
 static volatile LONG xfade_req;          // a profile switch: the next frames blend over from the last one
 #define XFADE_MS     800
 static HINSTANCE app_inst;
@@ -432,11 +423,11 @@ static unsigned __stdcall render_thread(void *p) {
     while (running) {
         if (InterlockedExchange(&need_reinit, 0)) {
             // after resume from sleep: controllers were power-cycled
-            close_devices(0); Sleep(1500); open_devices(); test_zone = -1; pv_stop("devices changed"); build_scene();
+            close_devices(0); Sleep(1500); open_devices(); test_zone = -1; build_scene();
         }
         if (InterlockedExchange(&need_own, 0)) { own_apply(); build_scene(); ui_refresh(); }
         // the zones may be numbered anew: the test must not land on another device
-        if (nano_layout_changed() | lights_changed() | ext_layout_changed()) { test_zone = -1; pv_stop("devices changed"); build_scene(); ui_refresh(); }
+        if (nano_layout_changed() | lights_changed() | ext_layout_changed()) { test_zone = -1; build_scene(); ui_refresh(); }
         if (InterlockedExchange(&need_reload, 0) ||
             (GetTickCount() - last_cfg_check > 1000 && (last_cfg_check = GetTickCount(), cfg_changed_on_disk()))) {
             static int unread;   // a load failed: the next one that goes through brings back all the rest too
@@ -472,8 +463,6 @@ static unsigned __stdcall render_thread(void *p) {
             else if (left < OFF_FADE_MS) br *= left / (float)OFF_FADE_MS;
         }
         int tz = tk - (DWORD)test_at < TEST_MS ? test_zone : -1;
-        unsigned long long pvm = pv_active(&pv, tk);
-        rgbf pvc = scalec(effects_kelvin(PV_KELVIN), PV_LEVEL * br);
         static int tz_was = -1; static float tz_lv;   // a white light's test level, taken once when its test starts
         if (tz != tz_was) { tz_was = tz; tz_lv = -1; }
         int iz = tk - (DWORD)ident_at < IDENT_MS ? ident_zone : -1, iblink = (tk - (DWORD)ident_at) / 250 % 2 == 0,
@@ -483,10 +472,7 @@ static unsigned __stdcall render_thread(void *p) {
         effects_render(fx, &sc, &sn, dt, out);
         int bulb_k[8] = { 0 };
         for (int i = 0; i < sc.count; i++)
-            if (sc.leds[i].dev == DEV_LIGHT && sc.leds[i].index < 8) {
-                effects_zone_white(sc.leds[i].zone, &bulb_k[sc.leds[i].index]);
-                if (pv_has(pvm, sc.leds[i].zone)) bulb_k[sc.leds[i].index] = PV_KELVIN;   // the bulb's own white LEDs
-            }
+            if (sc.leds[i].dev == DEV_LIGHT && sc.leds[i].index < 8) effects_zone_white(sc.leds[i].zone, &bulb_k[sc.leds[i].index]);
         LeaveCriticalSection(&cs);
 
         rgbf gpu[40] = { 0 }, board = { 0, 0, 0 }, ram[2][8] = { 0 }, bulb[8] = { 0 }; int rn[2] = { 0, 0 }, gn = 0, bn = 0;
@@ -498,12 +484,11 @@ static unsigned __stdcall render_thread(void *p) {
             rgbf c = scalec(out[i], br);
             const rgbf *was = xk < 1 ? xf_from(&xf, &sc.leds[i], sc_unit) : NULL;
             if (was) c = mixc(*was, c, xk);   // (an LED new to this profile just starts)
-            if (pv_has(pvm, sc.leds[i].zone)) c = pvc;   // over the effect, also when it is off (not saved anywhere)
             if (sc.leds[i].zone == tz) {
                 int white = test_white || (sc.leds[i].dev == DEV_LIGHT && sc.leds[i].index < 8 && bulb_k[sc.leds[i].index]);
                 if (!white) { c.r = 0; c.g = .6f; c.b = .24f; }   // steady green, as the guide shows it (not saved anywhere)
                 else {   // white only: green would be a jump to some level; a steady, gentle step from the one it shows
-                    if (tz_lv < 0) tz_lv = pv_test_level(max(c.r, max(c.g, c.b)));
+                    if (tz_lv < 0) tz_lv = test_level(max(c.r, max(c.g, c.b)));
                     c.r = c.g = c.b = tz_lv;
                 }
             }
@@ -572,8 +557,8 @@ static unsigned __stdcall render_thread(void *p) {
             static int b_fx[NANO_MAX], b_on[NANO_MAX], b_pv[NANO_MAX], b_init; static float b_br[NANO_MAX]; static LONG b_gen[NANO_MAX]; static DWORD b_due[NANO_MAX];
             if (!b_init) { for (int j = 0; j < NANO_MAX; j++) { b_fx[j] = -2; b_on[j] = -1; b_br[j] = -1; b_gen[j] = -1; } b_init = 1; }
             DWORD tnow = GetTickCount();
-            // the guide's test (2) or preview (1): the panels play one still frame instead of their loop
-            int pk = tz == ZONE_NANO0 + k ? 2 : pv_has(pvm, ZONE_NANO0 + k);
+            // the guide's test: the panels play one still frame instead of their loop
+            int pk = tz == ZONE_NANO0 + k;
             if (fx != b_fx[k] || br != b_br[k] || nano_on[k] != b_on[k] || cfg_gen != b_gen[k] || pk != b_pv[k]) {
                 // a new effect goes out at once; sliders (brightness, speed, colours) wait until they rest
                 b_due[k] = fx != b_fx[k] || nano_on[k] != b_on[k] || pk != b_pv[k] ? tnow | 1 : (tnow + 300) | 1;
@@ -586,7 +571,7 @@ static unsigned __stdcall render_thread(void *p) {
                 b_due[k] = 0;
                 if (nano_on_device(k) && nn[k] > 0 && pk) {
                     rgbf g = { 0, .6f, .24f };   // the same steady green as everywhere else
-                    nf = 1; for (int i = 0; i < NANO_MAX_PANELS; i++) frames[i] = pk == 2 ? g : pvc;
+                    nf = 1; for (int i = 0; i < NANO_MAX_PANELS; i++) frames[i] = g;
                 }
                 else if (nano_on_device(k) && nn[k] > 0) {
                     int maxf = 720 / nn[k]; if (maxf > NANO_MAX_FRAMES) maxf = NANO_MAX_FRAMES; if (maxf < 4) maxf = 4;
@@ -598,13 +583,13 @@ static unsigned __stdcall render_thread(void *p) {
         }
         for (int k = 0; k < EXT_SLOTS; k++) if (en[k]) ext_submit(k, ext[k], en[k]);
         // Lian Li wireless fans take some 2 frames a second over the air: they get the effect as a loop and play it
-        // themselves, baked anew when what they show changed (as the panels above). A test, a preview, a calibration, a
+        // themselves, baked anew when what they show changed (as the panels above). A test, a calibration, a
         // fade and what follows something live go frame by frame
         for (int k = 0; k < EXT_SLOTS; k++) {
             static struct { LONG key, gen; int fx, n, live; float br; DWORD due; } lp[EXT_SLOTS];
             LONG key = en[k] > 0 && en[k] <= LOOP_LEDS ? ext_loop_slot(k) : 0;
             if (!key) { lp[k].key = 0; continue; }
-            int z = ZONE_EXT0 + k, live = tz == z || iz == z || pv_has(pvm, z) || cm == 2 || (cm && cz == z) || xk < 1 || (off_at && (int)((DWORD)off_at - tk) < OFF_FADE_MS);
+            int z = ZONE_EXT0 + k, live = tz == z || iz == z || cm == 2 || (cm && cz == z) || xk < 1 || (off_at && (int)((DWORD)off_at - tk) < OFF_FADE_MS);
             DWORD tnow = GetTickCount();
             if (key != lp[k].key || live != lp[k].live || fx != lp[k].fx || en[k] != lp[k].n || br != lp[k].br || cfg_gen != lp[k].gen) {
                 int now_ = key != lp[k].key || live != lp[k].live || fx != lp[k].fx;   // sliders wait until they rest
@@ -701,7 +686,6 @@ static void update_tip(void) {
 }
 
 static void set_effect(int fx) {
-    pv_stop("effect changed");   // changed by hand (or by a profile): a late "back" or "keep" then changes nothing
     EnterCriticalSection(&cs);
     int went_off = fx != cur_effect && fx == effect_index("off");
     if (went_off) prev_effect = cur_effect;
@@ -715,7 +699,6 @@ static void set_effect(int fx) {
 }
 
 static void set_brightness_ex(float b, int save_now) {
-    pv_stop("brightness changed");
     b = clampf(b, 0.05f, 1);
     EnterCriticalSection(&cs); brightness = b; LeaveCriticalSection(&cs);
     char v[16]; snprintf(v, sizeof(v), "%d", (int)(b * 100 + 0.5f));
@@ -826,7 +809,6 @@ int app_preset_save(int id, const char *name, const char *effect, const char *pa
 }
 
 void app_preset_apply(int id) {
-    pv_stop("preset applied");
     char sec[24]; snprintf(sec, sizeof(sec), "preset.%d", id);
     const char *eff = cfg_get(sec, "effect", NULL);
     if (!eff) return;
@@ -934,7 +916,6 @@ static int prof_why;
 
 static void profile_apply(int id, int why) {
     if (!profile_exists(id)) return;
-    pv_stop("profile applied");
     InterlockedExchange(&xfade_req, 1);   // before the new setup reaches the render thread, so it blends from the old one
     if (!prof_switch(id)) { ui_refresh_state(); return; }   // nothing changed: the one in use keeps its setup (why: prof_json)
     prof_why = why;
@@ -1071,7 +1052,6 @@ void app_reload_all(void) {
     ext_reload();
     remote_apply();
     mqtt_apply();
-    voice_apply();
     PostMessageW(hwnd, WM_REHOTKEY, 0, 0);
     ui_refresh_state();
 }
@@ -1225,13 +1205,10 @@ volatile LONG g_state_rev;
 static int status_body(char *out, int cap) {
     char gt[16] = "null", tz[32] = "";
     if (test_zone >= 0 && GetTickCount() - (DWORD)test_at < TEST_MS) zone_section(test_zone, tz, sizeof(tz));
-    char pz[400] = ""; unsigned long long pm = pv_active(&pv, GetTickCount());
-    for (int k = 0, m = 0; k < MAX_ZONES && m < (int)sizeof(pz) - 24; k++)
-        if (pv_has(pm, k)) { if (m) pz[m++] = ','; zone_section(k, pz + m, (int)sizeof(pz) - m); m += (int)strlen(pz + m); }
     if (!isnan(last_sensors.gpu_temp)) snprintf(gt, sizeof(gt), "%d", (int)last_sensors.gpu_temp);
-    int n = jcat(out, cap, 0, "\"effect\":\"%s\",\"brightness\":%d,\"msi\":%d,\"sticks\":%d,\"gpu_temp\":%s,\"hotspot\":%d,\"pawnio\":%d,\"msi_own\":%ld,\"ram_own\":%ld,\"ram_src\":[%ld,%ld],\"pc_own\":%d,\"off_in\":%d,\"prof_why\":%d,\"unsaved\":%d,\"rev\":%ld,\"test\":\"%s\",\"preview\":\"%s\",\"fx_audio\":%d,\"fx_temp\":%d,\"bulbs\":[",
+    int n = jcat(out, cap, 0, "\"effect\":\"%s\",\"brightness\":%d,\"msi\":%d,\"sticks\":%d,\"gpu_temp\":%s,\"hotspot\":%d,\"pawnio\":%d,\"msi_own\":%ld,\"ram_own\":%ld,\"ram_src\":[%ld,%ld],\"pc_own\":%d,\"off_in\":%d,\"prof_why\":%d,\"unsaved\":%d,\"rev\":%ld,\"test\":\"%s\",\"fx_audio\":%d,\"fx_temp\":%d,\"bulbs\":[",
                      g_effects[cur_effect].id, (int)(brightness * 100 + 0.5f), have_msi, have_ene ? ene_count() : 0, gt, hotspot_active(), pawnio_busy ? 2 : pawnio_installed(), msi_own, ram_own, ram_src & 3, ram_src >> 2 & 3, app_pc_own_now(),
-                     off_at ? max(1, (int)((DWORD)off_at - GetTickCount()) / 1000) : 0, prof_why, cfg_unsaved(), g_state_rev, tz, pz, effects_audio_state(), effects_temp_state());
+                     off_at ? max(1, (int)((DWORD)off_at - GetTickCount()) / 1000) : 0, prof_why, cfg_unsaved(), g_state_rev, tz, effects_audio_state(), effects_temp_state());
     for (int i = 0; i < lights_count() && n < cap - 700; i++) {
         // [bulb.<mac>] name: the user's own name, kept by MAC so two identical bulbs stay apart after a re-login reorders them
         char nk[40] = "", nm[200], an[200]; int q = 0;
@@ -1279,8 +1256,6 @@ static int status_body(char *out, int cap) {
     n += mood_json(out + n, cap - n);
     n = jcat(out, cap, n, ",\"ollama\":");
     n += ollama_json(out + n, cap - n);
-    n = jcat(out, cap, n, ",\"voice\":");
-    n += voice_json(out + n, cap - n);
     n = jcat(out, cap, n, ",\"walls\":");
     n += walls_json(out + n, cap - n);
     n = jcat(out, cap, n, ",\"netchk\":");
@@ -1329,9 +1304,9 @@ int app_tray_json(char *out, int cap) {
     char a[512], b[256], sec[24];
     int off = effect_off_index(), n, lang = app_lang();
     const char *mo = cfg_get("general", "ui_motion", "sys");
-    jesc(a, sizeof(a), cfg_get("general", "theme", "dark")); jesc(b, sizeof(b), cfg_get("general", "unlocked", ""));
-    n = jcat(out, cap, 0, "{\"type\":\"tray\",\"lang\":\"%s\",\"theme\":\"%s\",\"unlocked\":\"%s\",\"motion\":\"%s\",\"pro_off\":%d,"
-                 "\"fx\":\"%s\",\"off\":\"%s\",\"bri\":%d,", lang == 1 ? "ru" : lang == 2 ? "fr" : "en", a, b,
+    jesc(a, sizeof(a), cfg_get("general", "theme", "dark"));
+    n = jcat(out, cap, 0, "{\"type\":\"tray\",\"lang\":\"%s\",\"theme\":\"%s\",\"motion\":\"%s\",\"pro_off\":%d,"
+                 "\"fx\":\"%s\",\"off\":\"%s\",\"bri\":%d,", lang == 1 ? "ru" : lang == 2 ? "fr" : "en", a,
                  !strcmp(mo, "1") || !strcmp(mo, "0") ? mo : "sys", pro_off, g_effects[cur_effect].id, g_effects[off].id, (int)(brightness * 100 + 0.5f));
     // the tray's own lists: favourite and recent effects first in its picker, pinned devices first on its main view
     static const char *const lists[][2] = {{"fav", "fav"}, {"recent", "fx_recent"}, {"dpin", "tray_pin"}};
@@ -1438,7 +1413,6 @@ void app_set(const char *s, const char *k, const char *v) {
     if (!_strnicmp(s, "dev.", 4)) { cfg_save_if_dirty(); ext_reload(); }
     if (!_stricmp(s, "remote")) { cfg_save_if_dirty(); remote_apply(); }
     if (!_stricmp(s, "mqtt")) { cfg_save_if_dirty(); mqtt_apply(); }
-    if (!_stricmp(s, "voice")) { cfg_save_if_dirty(); voice_apply(); }
     if (!_stricmp(s, "devices")) { cfg_save_if_dirty(); InterlockedExchange(&need_own, 1); }
     app_config_changed(!_stricmp(s, "layout") || !_stricmp(s, "calibration"));
 }
@@ -1594,45 +1568,6 @@ void app_test(const char *zone) {
         }
     }
     test_zone = -1;
-}
-
-// "zone.light1,zone.dev3": those zones show warm white for up to PV_MS (preview.h); "" (or none of them there) ends it
-void app_preview(const char *zones) {
-    unsigned long long m = 0;
-    char z[64];
-    for (int k = 0; k < MAX_ZONES && k < 64; k++) {
-        zone_section(k, z, sizeof(z));
-        size_t n = strlen(z);
-        for (const char *p = zones; *p; ) {
-            const char *e = strchr(p, ','); size_t len = e ? (size_t)(e - p) : strlen(p);
-            if (len == n && !_strnicmp(p, z, n)) m |= 1ull << k;
-            p += len + (e != NULL);
-        }
-    }
-    test_zone = -1;
-    if (m) { pv_start(&pv, m, GetTickCount()); logf_("preview started: %.200s (ends by itself in %d s)", zones, PV_MS / 1000); }
-    else pv_stop("put back");
-}
-
-// "Keep": what the preview shows is saved as those zones' white light, and the lights come on if they were off.
-// 1 kept, 0 it had already ended (by hand, by its time, by "back": nothing is written over that), -1 not saved
-int app_preview_keep(void) {
-    unsigned long long m = pv_stop(NULL);   // ("preview kept" below once saved)
-    if (!m) return 0;
-    char z[64], lv[8], kv[8];
-    snprintf(lv, sizeof(lv), "%d", (int)(PV_LEVEL * 100 + .5f)); snprintf(kv, sizeof(kv), "%d", PV_KELVIN);
-    cfg_group_begin();
-    for (int k = 0; k < MAX_ZONES && k < 64; k++) {
-        if (!pv_has(m, k)) continue;
-        zone_section(k, z, sizeof(z));
-        cfg_set(z, "mode", "white"); cfg_set(z, "kelvin", kv); cfg_set(z, "brightness", lv);
-    }
-    if (!cfg_group_end()) { logf_("preview not kept: the settings file is full, nothing changed"); return -1; }
-    cfg_save_if_dirty();
-    app_config_changed(0);
-    if (cur_effect == effect_index("off")) app_power();
-    logf_("preview kept");
-    return 1;
 }
 
 void app_calib(const char *zone, int mode, int from, int n) {
@@ -1820,7 +1755,7 @@ static int parse_hotkey(const char *s, UINT *mods, UINT *vk) {
 static void register_hotkeys(void) {
     static const struct { int id; const char *key; } hk[] = {
         { HK_NEXT, "next" }, { HK_PREV, "prev" }, { HK_OFF, "off" }, { HK_BUP, "brighter" }, { HK_BDOWN, "dimmer" },
-        { HK_PROFILE_NEXT, "profile" }, { HK_VOICE, "voice" }, { HK_VOICE_WAKE, "voicewake" } };
+        { HK_PROFILE_NEXT, "profile" } };
     for (int i = 0; i < (int)(sizeof(hk) / sizeof(hk[0])); i++) {
         UnregisterHotKey(hwnd, hk[i].id);
         UINT mods, vk;
@@ -1836,6 +1771,18 @@ static void register_hotkeys(void) {
         if (v && parse_hotkey(v, &mods, &vk) && !RegisterHotKey(hwnd, HK_PROFILE + i, mods, vk))
             logf_("hotkey of profile %d (%s) is taken by another program", i, v);
     }
+}
+
+// voice control is gone since 0.4.111: the speech recogniser it had downloaded (about 200 MB) goes too. By a cmd without
+// admin rights, so a folder swapped for a link deletes nothing the user could not
+static void drop_whisper(void) {
+    wchar_t d[MAX_PATH], sys[MAX_PATH], c[MAX_PATH * 3]; PROCESS_INFORMATION pi;
+    ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\" APP_ID L"\\whisper", d, MAX_PATH);
+    if (GetFileAttributesW(d) == INVALID_FILE_ATTRIBUTES || !GetSystemDirectoryW(sys, MAX_PATH)) return;
+    swprintf(c, MAX_PATH * 3, L"\"%s\\cmd.exe\" /d /c rd /s /q \"%s\"", sys, d);
+    if (!run_as_user(c, NULL, CREATE_NO_WINDOW, &pi)) return;
+    logf_("the old speech recogniser is being deleted");
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
 }
 
 static void open_in_editor(const wchar_t *file) {
@@ -1890,7 +1837,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (rules_tick(1)) SetTimer(h, RULES_TIMER, 200, NULL);
             if (!auto_paused() && !rules_holding()) auto_tick();   // a scenario in charge goes first; a program's profile waits
             sched_tick(); conflicts_tick(); discord_now(); update_tip(); tray_refresh();
-            if (pv.zones && !pv_active(&pv, GetTickCount())) pv_stop(NULL);   // its 45 s are up: logged now, not at the next change
         }
         if (wp == RULES_TIMER && !rules_tick(0)) KillTimer(h, RULES_TIMER);
         return 0;
@@ -1917,7 +1863,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         nano_suspend(sleeping || pro_off); lights_suspend(sleeping || pro_off);
         remote_apply();
         mqtt_apply();
-        voice_apply();
         ui_refresh_state();
         return 0;
     case WM_BLOCKED:   // this version was stopped by its author: the lights are let go of as on quit
@@ -1972,16 +1917,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case HK_BUP:  set_brightness(brightness + 0.1f); break;
         case HK_BDOWN: set_brightness(brightness - 0.1f); break;
         case HK_PROFILE_NEXT: profile_next(); break;
-        case HK_VOICE: voice_listen(); break;
-        case HK_VOICE_WAKE: voice_wake_toggle(); break;
         default: if (wp > HK_PROFILE && wp <= HK_PROFILE + PROFILE_MAX) app_profile_apply((int)wp - HK_PROFILE);
         }
         return 0;
     }
     case WM_POWERBROADCAST:
-        if (wp == PBT_APMSUSPEND) { logf_("sleep"); sleeping = 1; nano_suspend(1); lights_suspend(1); ext_suspend(1); fans_suspend(1); link_suspend(1); rules_suspend(1); voice_suspend(1); }
+        if (wp == PBT_APMSUSPEND) { logf_("sleep"); sleeping = 1; nano_suspend(1); lights_suspend(1); ext_suspend(1); fans_suspend(1); link_suspend(1); rules_suspend(1); }
         if (wp == PBT_APMRESUMEAUTOMATIC) { InterlockedExchange(&need_reinit, 1); logf_("resume"); }
-        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) { sleeping = 0; nano_suspend(pro_off); lights_suspend(pro_off); ext_suspend(0); fans_suspend(0); link_suspend(0); rules_suspend(0); voice_suspend(0); }
+        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) { sleeping = 0; nano_suspend(pro_off); lights_suspend(pro_off); ext_suspend(0); fans_suspend(0); link_suspend(0); rules_suspend(0); }
         return TRUE;
     case WM_QUERYENDSESSION:
         return TRUE;
@@ -2138,7 +2081,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (wcsstr(GetCommandLineW(), L"--scan")) ext_scan();   // look for LAN lights right away (results in the log)
     orgb_check_start();   // OpenRGB on this PC: the PC page offers what it has
     ollama_init();
-    voice_apply();   // the microphone only with [voice] on and Pro
+    drop_whisper();
     hw_scan_start();   // the PC's lighting hardware, for the PC tab (in the background)
 
     ram_event = CreateEventW(NULL, FALSE, FALSE, NULL);
@@ -2167,7 +2110,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     remote_stop();
     mqtt_stop();
     discord_stop();
-    voice_stop();
     update_stop();
     hotspot_watch_stop();
     sensors_close();

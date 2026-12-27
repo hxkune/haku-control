@@ -23,6 +23,7 @@ function updateOrgb() {
   const O = S.orgb || { state: 0, ctls: [] }, ctls = O.ctls || [];
   $('#orgb-status').textContent = t('orgb.st' + O.state, ctls.length) + (O.state === 2 && O.ours ? ' · ' + t('orgb.ours') : '');
   $('#orgb-check').disabled = O.state === 1;
+  $('#orgb-intro').classList.toggle('hidden', O.state === 2);   // running: what it is for is known
   // not there or not running: the setup (download, or point to it), with its progress
   const su = O.setup || 0, busy = su >= 1 && su <= 3;
   $('#orgb-guide').classList.toggle('hidden', !(O.state === 3 || O.state === 4 || busy || su === 5));
@@ -39,11 +40,11 @@ function updateOrgb() {
   const free = ctls.filter(c => !orgbOwn(c) && !orgbAdded(c));
   $('#orgb-all-row').classList.toggle('hidden', free.length < 2);
   const html = ctls.map(c => {
-    const own = orgbOwn(c), added = orgbAdded(c);
-    return `<div class="found-row"><span class="kind">${t('fix.' + (ORGB_TYPES[c.type] || 'strip'))}</span>
+    const own = orgbOwn(c);
+    return orgbAdded(c) ? '' : `<div class="found-row"><span class="kind">${t('fix.' + (ORGB_TYPES[c.type] || 'strip'))}</span>
       <div class="what"><b>${esc(c.name)}</b><small>${t('dev.leds', c.leds)}${own ? ' · ' + t('orgb.own') : ''}</small></div>
-      ${added ? `<span class="added">${t('dev.added')}</span>` : own ? '' : `<button class="btn small" data-orgb="${c.i}">${t('dev.add')}</button>`}</div>`;
-  }).join('');
+      ${own ? '' : `<button class="btn small" data-orgb="${c.i}">${t('dev.add')}</button>`}</div>`;
+  }).join('') + (ctls.some(orgbAdded) ? `<p class="hint">${t('dev.inn')}: ${esc(ctls.filter(orgbAdded).map(c => c.name).join(', '))}</p>` : '');
   const list = $('#orgb-list');
   if (list.dataset.html !== html) {
     list.dataset.html = html; list.innerHTML = html;
@@ -64,6 +65,7 @@ function updateHa() {
   const locked = !!(S.pro && !S.pro.on);
   $('#ha-badge').textContent = 'Pro'; $('#ha-badge').classList.toggle('on', !locked);
   const on = $('#ha-on'); on.checked = cv('mqtt', 'on', '0') === '1'; on.disabled = locked;
+  $('.ha-fields').classList.toggle('hidden', !on.checked);
   [['#ha-host', 'host'], ['#ha-port', 'port'], ['#ha-user', 'user'], ['#ha-pass', 'password']].forEach(([id, k]) => {
     const el = $(id); el.disabled = locked;
     const v = cv('mqtt', k, '');

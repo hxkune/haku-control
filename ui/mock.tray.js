@@ -13,7 +13,7 @@
     ocean: ['#003d7a', '#0a84ff', '#5ee0ff'], static: ['#ffffff'] };
   const h = location.search === '?mock' ? location.hash.slice(1) : '';   // with &test the hash picks tests
   const S = window.MOCK_STATE = {
-    type: 'tray', lang: ['ru', 'fr'].includes(h) ? h : 'en', theme: ['light', 'grey', 'kyoka'].includes(h) ? h : 'dark', unlocked: 'kyoka', motion: 'sys',
+    type: 'tray', lang: ['ru', 'fr'].includes(h) ? h : 'en', theme: ['light', 'grey'].includes(h) ? h : 'dark', motion: 'sys',
     pro_off: h === 'pro' ? 1 : 0, fx: 'aurora', off: 'off', bri: 70, fav: 'fire', recent: 'aurora,fire,ocean', dpin: '', pal: PAL.aurora, fxs: FX,
     pals: '#FF3D00, #FF9A00, #FFD23D;#3dd68c, #3db8d6, #8a5bff;#ffffff;#5b8cff, #ff5bb0;#000000, #222222',
     profile: 1, profiles: [{ id: 1, n: 'Games', pin: 1 }, { id: 2, n: 'Work', pin: 1 }, { id: 3, n: 'Night', pin: 1 }, { id: 4, n: 'Streaming', pin: 0 },

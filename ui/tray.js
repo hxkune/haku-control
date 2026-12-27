@@ -44,7 +44,7 @@ const T = {
     'err.cfg': 'Changé, mais le fichier de réglages n’a pas encore pu être écrit.', 'err.full': 'Tous les profils sont pris.', 'err.room': 'Pas de changement : le fichier de réglages est plein.' },
 };
 const PROF_ERR = ['', 'write', 'leave', 'missing', 'bad', 'full', 'cfg', 'room'];   // profile.c, as app.js
-const THEMES = ['dark', 'grey', 'light'], HIDDEN = ['verity', 'bubblegum', 'kyoka', 'akapzz'];
+const THEMES = ['dark', 'grey', 'light'];
 const DEV_MAIN = 3, PIN_MAX = 3, QPAL_MAX = 4, CONFIRM_MS = 5000, BRI_MS = 80, BRI_HOLD = 600;
 let L = T.en, S = null, view = 'main', lastH = 0, side = 'b';
 // what was sent and not yet seen in the state: key -> { want(state), t, late }. want: true (done), false (not yet) or
@@ -102,8 +102,7 @@ function onState(s) {
   S = s;
   L = T[s.lang] || T.en;
   document.documentElement.lang = s.lang || 'en';
-  const open = THEMES.concat(String(s.unlocked || '').split(',').filter(v => HIDDEN.includes(v)));
-  const th = open.includes(s.theme) ? s.theme : 'dark';
+  const th = THEMES.includes(s.theme) ? s.theme : 'dark';
   if (th === 'dark') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = th;
   applyMotion();
   if (first || profBase === null) profBase = (s.prof || {}).n || 0;

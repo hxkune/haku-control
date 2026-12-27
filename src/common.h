@@ -78,7 +78,7 @@ static inline void cfg_clean_name(char *s) {
 static inline int cfg_pc_only(const char *sec, const char *key) {
     return (!strcmp(sec, "openrgb") && !strcmp(key, "path")) || (!strcmp(sec, "mood") && !strcmp(key, "ollama_path")) ||
            (!strcmp(sec, "general") && !strcmp(key, "update_repo")) || (!strcmp(sec, "ui") && !strcmp(key, "devtools")) ||
-           (!strcmp(sec, "link") && !strcmp(key, "orgb_det")) || !strcmp(sec, "voice") ||   // voice: this PC's microphone
+           (!strcmp(sec, "link") && !strcmp(key, "orgb_det")) ||
            !strcmp(sec, "wall");   // wallpapers: this PC's folders and desktop picture
 }
 int         cfg_json(char *out, int cap);   // whole config as {"section":{"key":"value"}}
@@ -238,7 +238,7 @@ void app_blocked(const char *msg, const char *url);               // (main.c) le
 int  update_json(char *out, int cap);
 
 // ---- mood.c (describe a mood -> palette, effect, speed through a local Ollama model)
-int  mood_request(const char *text, int again, int apply);   // apply: shown as soon as it is ready (voice); 0: busy
+int  mood_request(const char *text, int again);   // 0: busy
 int  mood_json(char *out, int cap);
 int  ollama_http(const char *method, const char *path, const char *body, char *buf, int cap);   // status, body in buf; 0 offline
 int  ollama_pick_model(char *out, int cap, char *buf, int bufcap);   // 1 picked, 0 none installed, -1 Ollama offline
@@ -432,18 +432,7 @@ int   lcd_draw(lcd_layout *l, unsigned char **pack);   // the screen's frame pac
 void  lcd_free(lcd_layout *l);
 int   lcd_json(char *out, int cap);   // what the widgets read now, while a layout is shown or edited; "null" otherwise
 void  lcd_watch(void);                // the editor is open: read the values for the next 5 s
-// Voice control (pro/voice.c; nothing in the open build): a hotkey, the window's button or "Haku ..." said aloud, heard
-// by whisper.cpp on this PC and understood by the local Ollama model, then run as the window's own commands
-void  voice_apply(void);              // [voice] or Pro changed (and at start): the microphone opened or closed to match
-void  voice_listen(void);             // one command now (the hotkey, the window's button)
-void  voice_wake_toggle(void);        // the hotkey: [voice] wake flipped
-void  voice_hold(int on);             // the window's logo held down / let go: the command is what is said meanwhile
-int   voice_level(void);              // 0..100 while a command is listened for (the window's waves), -1 otherwise
-int   full_screen_now(void);          // pro/rules.c: a game or a film in full screen (scenarios, voice's "Haku" pause)
-void  voice_setup(void);              // downloads whisper.cpp and its model, in the background
-void  voice_suspend(int sleeping);
-void  voice_stop(void);
-int   voice_json(char *out, int cap); // "null" when there is no voice control
+int   full_screen_now(void);          // pro/rules.c: a game or a film in full screen (scenarios)
 // wallpapers to match the lights (pro/wallpaper.cpp; nothing in the open build but putting the old one back)
 void  wall_find(int more);            // 6 pictures for the palette showing, in the background; more: the next 6
 void  wall_set(int k);                // the k-th shown as the desktop picture
@@ -477,8 +466,6 @@ void  app_power(void);                       // off <-> previous effect
 void  app_timed_off(int minutes);            // everything off in N minutes, the last one fading out (0: no timer)
 void  app_identify(const char *zone);        // "zone.dev3" etc. blinks white for a few seconds
 void  app_test(const char *zone);            // that zone shows a steady test colour for up to a minute; "" ends it
-void  app_preview(const char *zones);        // "zone.a,zone.b": warm white for a while, nothing saved (preview.h); "" ends it
-int   app_preview_keep(void);                // saves it as those zones' white light: 1, 0 ended already, -1 not saved
 void  app_calib(const char *zone, int mode, int from, int n);  // the calibration guide's pattern: 0 off, 1 the zone's ends red/blue, 2 everything white,
                                                                // 3 the ends of n LEDs from LED `from` (one connector of a device)
 void  warmth_gain(float warmth, float g[3]);  // white balance -100 (cooler) .. 100 (warmer) as r/g/b gains

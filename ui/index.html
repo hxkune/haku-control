@@ -21,11 +21,10 @@
 </head>
 <body>
 <div class="intro-ov" id="intro"></div>
-<div class="ambient" id="ambient"><i class="p0"><b></b></i><i class="p1"><b></b></i><i class="p2"><b></b></i><i class="p3"><b></b></i><div class="ky-script" aria-hidden="true"></div><canvas class="sky" id="sky" aria-hidden="true"></canvas></div>
-<div class="watermark"></div>
+<div class="ambient" id="ambient"><i class="p0"><b></b></i><i class="p1"><b></b></i><i class="p2"><b></b></i><i class="p3"><b></b></i></div>
 
 <aside class="side">
-  <div class="brand" id="brand"><div class="logo" id="logo" aria-hidden="true"></div><canvas class="warp" id="warp" aria-hidden="true"></canvas><canvas class="waves" id="waves" aria-hidden="true"></canvas><canvas class="ripple" id="drop" aria-hidden="true"></canvas><div class="word">control</div></div>
+  <div class="brand" id="brand"><div class="logo" id="logo" aria-hidden="true"></div><div class="word">control</div></div>
   <nav id="nav">
     <button data-tab="home" class="active">
       <svg viewBox="0 0 24 24"><path d="M3 4h8v7H3z"/><path d="M13 4h8v4h-8z"/><path d="M13 10h8v10h-8z"/><path class="f" d="M3 13h8v7H3z"/></svg>
@@ -54,12 +53,14 @@
     <button class="pro-chip hidden" id="pro-chip"></button>
     <div class="lbl"><span data-i18n="brightness">Brightness</span><b id="bright-val">100%</b></div>
     <input type="range" class="range" id="bright" min="5" max="100" value="100">
+    <div class="pw-row">
     <button class="power" id="power">
       <svg viewBox="0 0 24 24"><path d="M12 2.5v8.5"/><path d="M7 5.5L3.5 9.5v6l4 4.5h9l4-4.5v-6L17 5.5"/></svg>
       <span>Lights off</span></button>
     <label class="off-timer" id="off-timer" data-i18n-title="timer.title">
       <svg viewBox="0 0 24 24"><path d="M9 2.5h6"/><path d="M9 5h6l4.5 4.5v6L15 20H9l-4.5-4.5v-6z"/><path d="M12 9v3.5l2.5 2.5"/></svg><b id="off-left"></b>
       <select id="off-sel" data-i18n-aria="timer.title"></select></label>
+    </div>
   </div>
 </aside>
 <button class="side-toggle" id="side-toggle" data-i18n-title="side.hide">
@@ -71,7 +72,6 @@
   <header>
     <div class="head-t">
       <h1 id="title">Home</h1>
-      <p class="sub" id="subtitle"></p>
     </div>
     <!-- one profile switcher for every page; the chips say how the devices are doing -->
     <div class="head-r">
@@ -116,10 +116,14 @@
     </div>
     <button class="hero-more hidden" id="hero-more"><span></span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     <!-- what is on now (the profile is the picker above): the effect, how many devices haku lights, where to change them -->
-    <div class="card home-sum hidden" id="home-sum">
-      <div class="what"><b id="home-sum-fx"></b><small id="home-sum-st"></small></div>
-      <div class="btn-row"><button class="btn small ghost" type="button" id="home-go-fx"><span data-i18n="nav.effects">Lighting</span></button>
-        <button class="btn small ghost" type="button" id="home-go-dev"><span data-i18n="nav.devices">Devices</span></button></div>
+    <!-- and the looks to switch to: pointing at one tries it on in the picture above, a click lights it (app.js TRY) -->
+    <div class="card home-fx hidden" id="home-sum">
+      <div class="home-sum">
+        <div class="what"><b id="home-sum-fx"></b><small id="home-sum-st"></small></div>
+        <div class="btn-row"><button class="btn small ghost rail-go" type="button" id="rail-prev" data-i18n-title="rail.prev" data-i18n-aria="rail.prev">‹</button><button class="btn small ghost rail-go" type="button" id="rail-next" data-i18n-title="rail.next" data-i18n-aria="rail.next">›</button>
+          <button class="btn small ghost" type="button" id="home-go-fx"><span data-i18n="home.fx">All effects</span></button></div>
+      </div>
+      <div class="home-rail" id="home-rail" role="group" data-i18n-aria="home.fx"></div>
     </div>
     <!-- the scenarios (haku Pro): how many are on, which one is in charge or why they wait; the editor is the profile menu's -->
     <div class="card home-sum pc-only hidden" id="home-rules">
@@ -147,24 +151,6 @@
 
   <!-- ============ EFFECTS ============ -->
   <section class="tab" id="tab-effects">
-    <div class="card mood shut" id="mood">
-      <button class="mood-tg" id="mood-tg" type="button" aria-expanded="false" aria-controls="mood-form"><span data-i18n="mood.open">Colours from a mood</span><small data-i18n="mood.open.s">describe it in words, a local AI picks the palette</small><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
-      <form class="mood-row" id="mood-form" autocomplete="off">
-        <span class="mood-ic"></span>
-        <input type="text" id="mood-in" maxlength="300">
-        <button class="btn primary small" id="mood-go" type="submit"><span data-i18n="mood.go">Pick colours</span></button>
-      </form>
-      <div class="quick hidden" id="quick"></div>
-      <div class="mood-out hidden" id="mood-out">
-        <div class="mood-pal" id="mood-pal"></div>
-        <div class="mood-info"><b id="mood-name"></b><small id="mood-fx"></small></div>
-        <button class="btn small ghost" id="mood-again" type="button"><span data-i18n="mood.again">Another</span></button>
-        <button class="btn small ghost" id="mood-save" type="button"><span data-i18n="mood.save">Save as preset</span></button>
-        <button class="btn small primary" id="mood-apply" type="button"><span data-i18n="mood.apply">Apply</span></button>
-      </div>
-      <div class="mood-foot"><p class="mood-msg" id="mood-msg"></p>
-        <button class="btn small primary pc-only hidden" id="mood-setup" type="button"><span data-i18n="ai.go">Download and set up</span></button></div>
-    </div>
     <div class="fx-layout">
       <div class="fx-col">
         <div class="seg fx-tabs" id="fx-tabs"><button data-v="fx"><span data-i18n="fx.tab.fx">Effects</span><i></i></button><button data-v="presets"><span data-i18n="fx.tab.presets">My presets</span><i></i></button><button data-v="community"><span data-i18n="fx.tab.community">Community</span><i></i></button></div>
@@ -218,6 +204,25 @@
         <div id="fx-own" class="own-list"></div>
         <p class="hint" data-i18n="fx.hint"></p>
       </div>
+      <!-- a palette from words: under the colours it sets -->
+      <div class="card mood shut" id="mood">
+        <button class="mood-tg" id="mood-tg" type="button" aria-expanded="false" aria-controls="mood-form"><span data-i18n="mood.open">Colours from a mood</span><small data-i18n="mood.open.s">describe it in words, a local AI picks the palette</small><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+        <form class="mood-row" id="mood-form" autocomplete="off">
+          <span class="mood-ic"></span>
+          <input type="text" id="mood-in" maxlength="300">
+          <button class="btn primary small" id="mood-go" type="submit"><span data-i18n="mood.go">Pick colours</span></button>
+        </form>
+        <div class="quick hidden" id="quick"></div>
+        <div class="mood-out hidden" id="mood-out">
+          <div class="mood-pal" id="mood-pal"></div>
+          <div class="mood-info"><b id="mood-name"></b><small id="mood-fx"></small></div>
+          <button class="btn small ghost" id="mood-again" type="button"><span data-i18n="mood.again">Another</span></button>
+          <button class="btn small ghost" id="mood-save" type="button"><span data-i18n="mood.save">Save as preset</span></button>
+          <button class="btn small primary" id="mood-apply" type="button"><span data-i18n="mood.apply">Apply</span></button>
+        </div>
+        <div class="mood-foot"><p class="mood-msg" id="mood-msg"></p>
+          <button class="btn small primary pc-only hidden" id="mood-setup" type="button"><span data-i18n="ai.go">Download and set up</span></button></div>
+      </div>
     </div>
   </section>
 
@@ -257,7 +262,7 @@
         <div class="fs-live" id="fs-live"></div>
         <p class="hint fs-shared hidden" id="fs-shared"><span id="fs-shared-t"></span> <button type="button" class="btn small ghost" data-i18n="fans.togroup">Group settings</button></p>
         <div id="fs-ctl">
-          <div class="seg" id="fs-mode"><button type="button" data-v="" data-i18n="fans.asis">By the QUADRO</button><button type="button" data-v="fix" data-i18n="fans.fix">Fixed</button><button type="button" data-v="curve" data-i18n="fans.curve">Curve</button></div>
+          <div class="seg fx-tabs" id="fs-mode"><button type="button" data-v="" data-i18n="fans.asis">By the QUADRO</button><button type="button" data-v="fix" data-i18n="fans.fix">Fixed</button><button type="button" data-v="curve" data-i18n="fans.curve">Curve</button></div>
           <p class="pair-msg warn hidden" id="fs-diff" role="status"></p>
           <div class="opts" id="fs-fix">
             <div class="lbl"><span data-i18n="fans.speed">Speed</span><b id="fs-pct-val"></b></div>
@@ -373,11 +378,14 @@
     <div class="cat-bar" id="cat-bar" role="search">
       <input type="search" class="cat-q" id="cat-q" spellcheck="false" autocomplete="off" data-i18n-ph="cat.q" aria-controls="cat-grid">
       <div class="seg" id="cat-where" role="group"><button type="button" data-v="" data-i18n="cat.all">All</button><button type="button" data-v="pc" data-i18n="cat.pc">PC</button><button type="button" data-v="room" data-i18n="cat.room">Room</button></div>
+      <button class="btn small ghost" type="button" id="cat-filter" aria-controls="cat-more" aria-expanded="false"><span data-i18n="cat.filter">Filters</span><b></b></button>
+      <button class="btn small primary" type="button" id="cat-add"><span class="plus" aria-hidden="true">+</span><span data-i18n="cat.add">Add</span></button>
+    </div>
+    <div class="cat-bar hidden" id="cat-more">
       <select class="select cat-sel" id="cat-brand" data-i18n-title="cat.brand"></select>
       <select class="select cat-sel" id="cat-type" data-i18n-title="cat.type"></select>
       <select class="select cat-sel" id="cat-state" data-i18n-title="cat.state"></select>
       <div class="seg" id="cat-view" role="group" data-i18n-aria="cat.view"><button type="button" data-v="" data-i18n="cat.cards">Cards</button><button type="button" data-v="list" data-i18n="cat.list">List</button></div>
-      <button class="btn small primary" type="button" id="cat-add"><span class="plus" aria-hidden="true">+</span><span data-i18n="cat.add">Add</span></button>
     </div>
     <p class="cat-count muted" id="cat-count" role="status"></p>
     <div class="cat-grid" id="cat-grid"></div>
@@ -393,7 +401,9 @@
       <div class="btn-row"><button class="btn small" type="button" id="cat-reset"><span data-i18n="cat.reset">Reset the filters</span></button></div>
     </div>
     <!-- this PC's lighting hardware and the programs that may hold it: under the PC filter and All -->
-    <div class="pc-grid" id="pc-tools">
+    <details class="pc-tools" id="pc-tools">
+      <summary><b data-i18n="pct.title">This PC: hardware and other lighting programs</b><small id="pct-st"></small></summary>
+      <div class="pc-grid">
       <!-- what lighting hardware this PC has, and which way haku lights each: under the cards that set the lights -->
       <div class="card lead hw-card">
         <div class="card-head">
@@ -414,6 +424,7 @@
         <details class="trouble"><summary data-i18n="cf.how">What to do with them</summary><p class="hint" data-i18n="cf.note"></p></details>
       </div>
     </div>
+    </details>
     <!-- not shown in place: the cards a tile or the Add button opens in the sheet -->
     <div class="dev-store" id="dev-store" hidden>
       <div class="add-store" id="add-store">
@@ -502,7 +513,7 @@
             <div><h3 data-i18n="pc.more">Other PC hardware</h3><p class="muted" id="orgb-status"></p></div>
             <button class="btn small ghost" id="orgb-check"><span data-i18n="orgb.check">Check again</span></button>
           </div>
-          <p class="muted" data-i18n="pc.more.text">Graphics cards, motherboards, RAM and coolers of any brand come in through OpenRGB (free). haku then lights them together with everything else.</p>
+          <p class="muted" id="orgb-intro" data-i18n="pc.more.text">Graphics cards, motherboards, RAM and coolers of any brand come in through OpenRGB (free). haku then lights them together with everything else.</p>
           <p class="hint" data-i18n="orgb.credit">Some RGB devices are supported through OpenRGB</p>
           <div class="orgb-guide hidden" id="orgb-guide">
             <p class="note" id="orgb-guide-text"></p>
@@ -515,11 +526,12 @@
           </div>
           <div class="found orgb-list" id="orgb-list"></div>
           <div class="btn-row hidden" id="orgb-all-row"><button class="btn small primary" id="orgb-all"><span data-i18n="orgb.all">Add all</span></button></div>
+          <details class="trouble"><summary data-i18n="dev.adv">Advanced</summary>
           <p class="hint hidden" id="orgb-note" data-i18n="orgb.note">Hardware haku drives by itself is not offered again, so two programs never fight over it. Close effects running in OpenRGB: haku takes over the lights.</p>
           <div class="set-row pc-only">
             <div><b data-i18n="orgb.auto">Use OpenRGB by itself</b><p class="muted" data-i18n="orgb.auto.note"></p></div>
             <label class="switch"><input type="checkbox" id="orgb-auto"><span></span></label>
-          </div>
+          </div></details>
         </div>
       </div>
       <div class="card" id="ram-card">
@@ -701,7 +713,7 @@
 
   <!-- ============ SETTINGS: one category at a time, the bar remembers the last ============ -->
   <section class="tab" id="tab-settings">
-    <div class="seg set-cats" id="set-cats" role="tablist"><button type="button" role="tab" data-v="app" data-i18n="set.c.general">General</button><button type="button" role="tab" data-v="control" data-i18n="set.c.control">Control</button><button type="button" role="tab" data-v="integr" data-i18n="set.c.integr">Integrations</button><button type="button" role="tab" data-v="about" data-i18n="set.c.about">About</button></div>
+    <div class="seg fx-tabs set-cats" id="set-cats" role="tablist"><button type="button" role="tab" data-v="app" data-i18n="set.c.general">General</button><button type="button" role="tab" data-v="control" data-i18n="set.c.control">Control</button><button type="button" role="tab" data-v="integr" data-i18n="set.c.integr">Integrations</button><button type="button" role="tab" data-v="about" data-i18n="set.c.about">About</button></div>
     <div class="set-grid" id="set-grid">
       <div class="card" data-cat="app">
         <h3 data-i18n="set.c.app">App</h3>
@@ -724,9 +736,7 @@
         <div class="set-row">
           <div><b data-i18n="theme">Theme</b></div>
           <div class="theme-ctl">
-            <div class="seg" id="theme"><button data-v="dark" data-i18n="theme.dark">Dark</button><button data-v="grey" data-i18n="theme.grey">Grey</button><button data-v="light" data-i18n="theme.light">Light</button><button data-v="bubblegum" class="hidden">bubblegum ✨</button><button data-v="verity" class="hidden">verity ☺</button><button data-v="kyoka" class="hidden">鏡花水月</button><button data-v="akapzz" class="hidden">akapzz ✦</button></div>
-            <button class="code-open" type="button" id="code-open" aria-controls="code" aria-expanded="false"><span data-i18n="code.open">Code</span></button>
-            <form class="code hidden" id="code" autocomplete="off"><input type="text" id="code-in" maxlength="24" spellcheck="false"><button type="submit" aria-label="OK"><svg viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button></form>
+            <div class="seg" id="theme"><button data-v="dark" data-i18n="theme.dark">Dark</button><button data-v="grey" data-i18n="theme.grey">Grey</button><button data-v="light" data-i18n="theme.light">Light</button></div>
           </div>
         </div>
         <div class="field">
@@ -761,25 +771,6 @@
           <div><b data-i18n="ai.demand">Ollama only when needed</b><p class="muted" id="ai-demand-note"></p></div>
           <label class="switch"><input type="checkbox" id="ai-demand"><span></span></label>
         </div>
-      </div>
-      <div class="card pc-only hidden" id="voice-card" data-cat="integr">
-        <div class="card-head"><h3 data-i18n="voice">Voice control</h3><span class="pro-badge" id="voice-badge"></span></div>
-        <p class="muted" id="voice-status"></p>
-        <div class="ai-bar hidden" id="voice-bar"><i></i></div>
-        <div class="btn-row">
-          <button class="btn small primary hidden" id="voice-setup" type="button"><span data-i18n="voice.go">Download and set up</span></button>
-          <button class="btn small hidden" id="voice-listen" type="button"><span data-i18n="voice.listen">Listen</span></button>
-        </div>
-        <p class="ha-state" id="voice-said" aria-live="polite"></p>
-        <div class="set-row">
-          <div><b data-i18n="voice.wake">Answer to “Haku”</b><p class="muted" data-i18n="voice.wake.note"></p></div>
-          <label class="switch"><input type="checkbox" id="voice-wake"><span></span></label>
-        </div>
-        <div class="set-row">
-          <div><b data-i18n="voice.lang">Language I speak</b><p class="muted" data-i18n="voice.lang.note"></p></div>
-          <select class="select" id="voice-lang" data-i18n-aria="voice.lang" aria-label="Language I speak"></select>
-        </div>
-        <p class="hint" data-i18n="voice.hint"></p>
       </div>
       <div class="card pc-only" id="phone-card" data-cat="integr">
         <h3 data-i18n="phone">Phone</h3>
@@ -1170,6 +1161,7 @@
     <div class="sheet-head" id="sheet-head">
       <span class="sheet-grip"></span>
       <select class="select small hidden" id="sheet-group" data-i18n-title="group.pick"></select>
+      <button class="btn small hidden" id="sheet-why" type="button"></button>
       <button class="btn small ghost hidden" id="sheet-ident" data-i18n-title="dev.identify.title"><span data-i18n="dev.identify">Blink</span></button>
       <button class="btn small ghost" id="sheet-page"><span data-i18n="sheet.page">Open page</span></button>
       <button class="sheet-x" id="sheet-x" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -1180,37 +1172,13 @@
 
 <div class="wizard hidden" id="wizard">
   <div class="card wiz">
-    <section class="wz-step" data-step="0">
-      <div class="wz-mark"></div>
-      <h2 data-i18n="wz.hello">Welcome to haku control</h2>
-      <p class="muted" data-i18n="wz.hello.text"></p>
-      <div class="seg lang-seg" id="wz-lang"><button data-v="en">English</button><button data-v="ru">Русский</button><button data-v="fr">Français</button></div>
-    </section>
-    <section class="wz-step" data-step="1">
-      <h2 data-i18n="wz.room">Lights in the room</h2>
-      <p class="muted" data-i18n="wz.room.text"></p>
-      <div class="wz-list">
-        <div class="wz-row"><div><b>Nanoleaf</b><small data-pair-msg></small><small id="wz-nano"></small></div>
-          <button class="btn small" data-pair><span data-i18n="wz.pair">Pair</span></button></div>
-        <div class="wz-row"><div><b data-i18n="wz.lan">WLED · OpenRGB · Govee · LIFX · Yeelight · Hue · WiZ</b><small id="wz-scan-st"></small></div>
-          <button class="btn small" id="wz-scan"><span data-i18n="dev.scan">Find devices</span></button></div>
-      </div>
-      <div class="found wz-found" id="wz-found"></div>
-      <p class="note" data-i18n="wz.aidot"></p>
-    </section>
-    <section class="wz-step" data-step="2">
-      <h2 data-i18n="wz.done">All set</h2>
-      <p class="muted" data-i18n="wz.done.text"></p>
-      <div class="wz-list">
-        <div class="wz-row"><div><b data-i18n="autostart">Start with Windows</b><small data-i18n="autostart.note"></small></div>
-          <label class="switch"><input type="checkbox" id="wz-autostart"><span></span></label></div>
-      </div>
-    </section>
-    <footer class="wz-foot">
-      <div class="wz-dots" id="wz-dots"><i></i><i></i><i></i></div>
-      <button class="btn ghost" id="wz-back"><span data-i18n="wz.back">Back</span></button>
-      <button class="btn primary" id="wz-next"><span data-i18n="wz.next">Next</span></button>
-    </footer>
+    <div class="wz-mark"></div>
+    <h2 data-i18n="wz.hello">Welcome to haku control</h2>
+    <p class="muted" data-i18n="wz.hello.text"></p>
+    <div class="seg lang-seg" id="wz-lang"><button data-v="en">English</button><button data-v="ru">Русский</button><button data-v="fr">Français</button></div>
+    <div class="wz-row"><div><b data-i18n="autostart">Start with Windows</b><small data-i18n="autostart.note"></small></div>
+      <label class="switch"><input type="checkbox" id="wz-autostart"><span></span></label></div>
+    <div class="wz-foot"><button class="btn primary" id="wz-next"><span data-i18n="wz.finish">Find my lights</span></button></div>
   </div>
 </div>
 

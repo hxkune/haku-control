@@ -1,6 +1,6 @@
 # The UI tests (ui\mock.test.js, ui\mock.tray.test.js) in headless Chrome against the mock cores (ui\mock.js,
 # ui\mock.tray.js): no app, no devices.
-#   powershell -File tools\sim\ui-tests.ps1 [-Only "TRYX"] [-Minutes 20]   exits with 1 when a test fails or the run never ends
+#   powershell -File tools\sim\ui-tests.ps1 [-Only "TRYX" | -Only 2/4] [-Minutes 20]   exits with 1 when a test fails or the run never ends
 # Real time: the page is asked over the DevTools protocol for window.TEST = { done, failed, log } until done or -Minutes.
 # (Virtual time ran on while WebCodecs, the video decoder and image decoding worked on real threads, and dumped the page
 # mid-test on a slow PC.)

@@ -39,8 +39,7 @@ static COLORREF bg = RGB(18, 18, 18);
 
 // the panel's ground in the theme in use (theme.css --menu), so the first frame does not flash another colour
 static void theme_bg(void) {
-    static const struct { const char *t; COLORREF c; } m[] = { { "grey", RGB(0x30, 0x31, 0x37) }, { "light", RGB(255, 255, 255) },
-        { "bubblegum", RGB(0x2b, 0x13, 0x48) }, { "verity", RGB(0x16, 0x16, 0x12) }, { "akapzz", RGB(0x0c, 0x10, 0x18) }, { "kyoka", RGB(0x11, 0x0f, 0x17) } };
+    static const struct { const char *t; COLORREF c; } m[] = { { "grey", RGB(0x30, 0x31, 0x37) }, { "light", RGB(255, 255, 255) } };
     const char *t = cfg_get("general", "theme", "dark");
     bg = RGB(18, 18, 18);
     for (auto &e : m) if (!strcmp(t, e.t)) bg = e.c;

@@ -19,7 +19,7 @@ static char err[16];                // "", "noollama" (not installed), "offline"
 static char name[96], effect[24], model[96], colors[MOOD_MAX][8];
 static int  ncolors, speed;
 static char req_text[600];
-static int  req_again, req_apply;
+static int  req_again;
 
 // the effects a mood may use: what they look like and what they suit (the model picks one; without the hints small
 // models answer "breathe" to almost everything)
@@ -322,13 +322,6 @@ static unsigned __stdcall ask(void *arg) {
     speed = sp < 1 ? 1 : sp > 10 ? 10 : sp;
     ReleaseSRWLockExclusive(&lk);
     logf_("mood: %s, %d colours%s, speed %d (%s)", ef, nc, want ? " (as asked)" : "", speed, mdl);
-    if (req_apply) {   // asked by voice: shown right away, as the page's Apply does
-        char cmd[256], pal[MOOD_MAX * 9 + 8] = ""; int pn = 0, sp2 = speed;
-        for (int i = 0; i < nc; i++) pn += snprintf(pal + pn, sizeof(pal) - pn, "%s%s", i ? ", " : "", cols[i]);
-        snprintf(cmd, sizeof(cmd), "{\"cmd\":\"set\",\"s\":\"%s\",\"k\":\"palette\",\"v\":\"%s\"}", ef, pal); app_remote_cmd(cmd);
-        snprintf(cmd, sizeof(cmd), "{\"cmd\":\"set\",\"s\":\"%s\",\"k\":\"speed\",\"v\":\"%d\"}", ef, sp2); app_remote_cmd(cmd);
-        snprintf(cmd, sizeof(cmd), "{\"cmd\":\"effect\",\"id\":\"%s\"}", ef); app_remote_cmd(cmd);
-    }
     finish("");
     return 0;
 }
@@ -341,10 +334,10 @@ static unsigned __stdcall run(void *arg) {
     return 0;
 }
 
-int mood_request(const char *text, int again, int apply) {
+int mood_request(const char *text, int again) {
     if (!text || !*text || InterlockedCompareExchange(&busy, 1, 0)) return 0;
     snprintf(req_text, sizeof(req_text), "%s", text);
-    req_again = again; req_apply = apply;
+    req_again = again;
     HANDLE t = (HANDLE)_beginthreadex(NULL, 0, run, NULL, 0, NULL);
     if (t) CloseHandle(t); else InterlockedExchange(&busy, 0);
     return t != NULL;
