@@ -1773,7 +1773,7 @@ static void register_hotkeys(void) {
     }
 }
 
-// voice control is gone since 0.4.111: the speech recogniser it had downloaded (about 200 MB) goes too. By a cmd without
+// voice control is gone since 0.4.112: the speech recogniser it had downloaded (about 200 MB) goes too. By a cmd without
 // admin rights, so a folder swapped for a link deletes nothing the user could not
 static void drop_whisper(void) {
     wchar_t d[MAX_PATH], sys[MAX_PATH], c[MAX_PATH * 3]; PROCESS_INFORMATION pi;

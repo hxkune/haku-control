@@ -63,8 +63,10 @@ for ($t = 0; $t -lt 20 -and -not $run; $t++) {
   $run = gh run list -R hxkune/haku-control-pro --workflow release.yml --branch $tag -L 1 --json databaseId -q '.[0].databaseId'
 }
 if (-not $run) { Fail "no pro run for $tag after 5 min; if it never starts: gh workflow run release.yml -R hxkune/haku-control-pro --ref $tag -f tag=$tag" }
-gh run watch $run -R hxkune/haku-control-pro --exit-status --interval 30 | Out-Null
-if ($LASTEXITCODE) { Fail "the pro run failed: gh run view $run -R hxkune/haku-control-pro --log-failed" }
+# asked again until it is over: a lost connection ended "gh run watch" with an error while the build went on (0.4.111)
+$end = (Get-Date).AddHours(1); $r = ''
+while ($r -notlike 'completed *' -and (Get-Date) -lt $end) { Start-Sleep 30; try { $r = "$(gh run view $run -R hxkune/haku-control-pro --json status,conclusion -q '.status,.conclusion' 2>$null)" } catch { $r = '' } }
+if ($r -ne 'completed success') { Fail "the pro run failed: gh run view $run -R hxkune/haku-control-pro --log-failed" }
 $assets = (gh release view $tag -R hxkune/haku-control --json assets -q '.assets[].name') -join ', '
 if ($LASTEXITCODE -or $assets -notmatch 'haku-control-setup\.exe') { Fail "$tag built, but the release has no installer: $assets" }
 Write-Output "release: $tag published ($assets)"

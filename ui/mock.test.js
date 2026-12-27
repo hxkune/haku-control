@@ -2384,9 +2384,11 @@
       const fr = document.createElement('iframe');
       fr.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:600px;opacity:0;pointer-events:none';
       const t0 = performance.now(); fr.src = '?mock#intro'; document.body.appendChild(fr);
+      // a minute to load (here and in again()): Chrome on the CI runner froze for 5 and 9 s and a frame took 17 s (0.4.111). It is
+      // the wait for the page only, what the intro itself is allowed is checked below
       // until its app.js has run: a slow PC may still be loading it after 1.5 s; a frame that never gets there is said with
       // where it stopped, and removed
-      try { await until(() => fr.contentDocument && fr.contentDocument.URL.includes('mock') && fr.contentDocument.readyState !== 'loading' && fr.contentWindow.setCfg && fr.contentWindow.applyMotion, 'the intro page in its frame', 15000); }
+      try { await until(() => fr.contentDocument && fr.contentDocument.URL.includes('mock') && fr.contentDocument.readyState !== 'loading' && fr.contentWindow.setCfg && fr.contentWindow.applyMotion, 'the intro page in its frame', 60000); }
       catch (e) {
         const d = fr.contentDocument, P = fr.contentWindow && fr.contentWindow.performance, nm = s => s.replace(/^.*\//, '');
         const n = P && P.getEntriesByType('navigation')[0], res = P ? P.getEntriesByType('resource').map(r => nm(r.name) + ':' + (r.responseStatus || '-') + '/' + r.decodedBodySize) : [];
@@ -2413,7 +2415,7 @@
     const SLOW = 1000;
     const again = async fr => {
       const d = fr.contentDocument, w = fr.contentWindow;
-      await until(() => d.readyState === 'complete' && w.performance.now() > 3200, 'the intro frame, loaded and past the 3 s fallback of the page', 15000);
+      await until(() => d.readyState === 'complete' && w.performance.now() > 3200, 'the intro frame, loaded and past the 3 s fallback of the page', 60000);
       w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));   // the first one, if it still waits or plays
       await until(() => !d.querySelector('#intro.run'), 'the first intro to end');
       if (d.getElementById('intro')) d.getElementById('intro').remove();   // left by the fallback when intro.js came after it
