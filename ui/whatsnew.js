@@ -3,6 +3,19 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.111',
+    en: ['Home: a row of effects and presets. Point at one to see it on your devices in the window; a click turns it on.',
+      'A calmer, simpler look: device tiles of one height, quieter buttons, the same tabs everywhere, a smaller logo. A small diamond marks a device with its own light; the way back to the common lighting is in its card.',
+      'Lighting, Devices and the first start are simpler: effects are grouped by what they do, and rarely needed settings are folded away.',
+      'Voice control is removed: few needed it, and listening kept the PC busy. The speech recogniser it had downloaded (about 200 MB) is deleted by haku itself.'],
+    ru: ['Главная: ряд эффектов и пресетов. Наведите на любой — и увидите его на своих устройствах в окне, нажмите — он включится.',
+      'Вид спокойнее и проще: плитки устройств одной высоты, кнопки тише, вкладки везде одинаковые, логотип меньше. Маленький ромб отмечает устройство со своей подсветкой; вернуть общую можно в его карточке.',
+      '«Подсветка», «Устройства» и первый запуск стали проще: эффекты разложены по смыслу, а редкие настройки свёрнуты.',
+      'Голосовое управление убрано: оно мало кому было нужно, а прослушивание нагружало ПК. Скачанный для него распознаватель речи (около 200 МБ) haku удалит сам.'],
+    fr: ['Accueil : une rangée d’effets et de préréglages. Survolez-en un pour le voir sur vos appareils dans la fenêtre ; un clic l’active.',
+      'Un aspect plus calme et plus simple : tuiles d’appareils de même hauteur, boutons plus discrets, mêmes onglets partout, logo plus petit. Un petit losange signale un appareil avec son propre éclairage ; le retour à l’éclairage commun est dans sa fiche.',
+      'Éclairage, Appareils et le premier démarrage sont plus simples : les effets sont groupés selon ce qu’ils font et les réglages rares sont repliés.',
+      'La commande vocale est supprimée : peu l’utilisaient et l’écoute occupait le PC. haku supprime lui-même la reconnaissance vocale qu’il avait téléchargée (environ 200 Mo).'] },
   { v: '0.4.110',
     en: ['TRYX and Corsair screens: the “Choose a file” button works again. After a recent update of Microsoft’s WebView2 it could do nothing when clicked; haku now opens its own file window.',
       'Govee lights through the cloud: a light that lists screen sync but refuses it (the Gaming Wall Light H6063, for example) now gets haku’s colours instead of staying as it was.'],
