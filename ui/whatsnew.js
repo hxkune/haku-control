@@ -3,7 +3,7 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
-  { v: '0.4.111',
+  { v: '0.4.112',
     en: ['Home: a row of effects and presets. Point at one to see it on your devices in the window; a click turns it on.',
       'A calmer, simpler look: device tiles of one height, quieter buttons, the same tabs everywhere, a smaller logo. A small diamond marks a device with its own light; the way back to the common lighting is in its card.',
       'Lighting, Devices and the first start are simpler: effects are grouped by what they do, and rarely needed settings are folded away.',
