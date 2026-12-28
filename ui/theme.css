@@ -1,46 +1,49 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* haku control themes: the colours, fonts and radii every page shares (the window, the tray panel, the phone page) */
 :root {
-  --bg: #0a0a0a;
-  --panel: #131314;
-  --panel2: #1a1a1b;
-  --line: rgba(255, 255, 255, .08);
-  --line2: rgba(255, 255, 255, .16);
+  --bg: #080808;
+  --panel: #0f0f0f;
+  --panel2: #181818;
+  --line: rgba(255, 255, 255, .075);
+  --line2: rgba(255, 255, 255, .13);
   --line3: rgba(255, 255, 255, .32);
-  --text: #f0f0f0;
-  --muted: #9b9b9e;
-  --faint: #707074;
-  --chrome: linear-gradient(180deg, #f6f6f6, #e6e6e6);
-  --r: 18px;
+  --text: #e4e4e4;
+  --muted: #9c9c9c;
+  --faint: #7c7c7c;
+  --chrome: linear-gradient(#e8e8e8, #e8e8e8);
+  --r: 8px;
+  --tile: 14px;   /* cards and tiles; --r is for what sits in them */
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: "Consolas", "Cascadia Mono", monospace;
   /* what the themes change besides the above: overlays and lines are --ink at some alpha; --strong is the
      brightest thing on screen (the chrome buttons' ground is --chrome, their text --on-strong) */
   --ink: 255, 255, 255;
-  --strong: #fff;
-  --on-strong: #000;
+  --strong: #f2f2f2;
+  --on-strong: #0d0d0d;
   --on-strong-dim: #555;
   --sel: #e8e8e8;
-  --menu: #121212;
-  --glass: 20, 20, 21;
+  --menu: #151515;
+  --glass: 19, 19, 19;
   --scrim: 5, 5, 5;
+  --run: #3ecf8e;    /* a fan's speed */
   --warn: #f0b44a;   /* amber: needs a step, not reachable */
   color-scheme: dark;
 }
 /* grey: the same dark look, lifted to a soft graphite */
 :root[data-theme="grey"] {
-  --bg: #25262a; --panel: #2d2e33; --panel2: #34353b; --menu: #303137; --glass: 45, 46, 51; --scrim: 16, 16, 18;
+  --bg: #232323; --panel: #303030; --panel2: #393939; --menu: #353535; --glass: 46, 46, 46; --scrim: 16, 16, 16;
   --line: rgba(255, 255, 255, .1); --line2: rgba(255, 255, 255, .18); --line3: rgba(255, 255, 255, .34);
-  --text: #f0f0f2; --muted: #a2a3a9; --faint: #6d6e75;
+  --text: #f0f0f0; --muted: #a3a3a3; --faint: #6e6e6e;
 }
 /* light: paper white, the chrome buttons turn dark */
 :root[data-theme="light"] {
-  --bg: #efefed; --panel: #fbfbfa; --panel2: #f2f2f0; --menu: #ffffff; --glass: 251, 251, 250; --scrim: 28, 28, 28;
+  --bg: #f2f2f2; --panel: #ffffff; --panel2: #f3f3f3; --menu: #ffffff; --glass: 251, 251, 251; --scrim: 28, 28, 28;
   --ink: 0, 0, 0; --strong: #0b0b0b; --on-strong: #fff; --on-strong-dim: #b5b5b5; --sel: #1b1b1b;
   --line: rgba(0, 0, 0, .09); --line2: rgba(0, 0, 0, .16); --line3: rgba(0, 0, 0, .3);
   --text: #141414; --muted: #666; --faint: #a3a3a3;
+  --run: #12805a;
   --warn: #9a6100;   /* #f0b44a on white was 1.9:1 */
-  --chrome: linear-gradient(180deg, #2c2c2c 0%, #0f0f0f 55%, #232323 100%);
+  --chrome: linear-gradient(#1c1c1c, #1c1c1c);
   color-scheme: light;
 }

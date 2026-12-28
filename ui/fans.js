@@ -73,7 +73,7 @@ const PUMP_SVG = '<rect x="8" y="8" width="84" height="84" rx="18" fill="#141414
   '</g><circle cx="50" cy="53" r="9.5" fill="#b5b5b5" stroke="#d4d4d4" stroke-width="1.8"/>';
 const FAN_BLADES = Array.from({ length: 7 }, (_, k) => `<path transform="rotate(${(k * 360 / 7).toFixed(1)})" d="M-1.5-4.8C-2-10 1-15 6-16.8C9-15.8 11-14.3 12.3-12.3C8.5-9.5 5.5-6.5 3.8-3.3Z"/>`).join('');
 // the looks are pictures (ui/fan-<name>.svg): their gradients and filters go once into a hidden <svg> (the ids are
-// unique per file), the rest is drawn inline; .on lights them in --live and turns the blades (.fb)
+// unique per file), the rest is drawn inline; .on lights them and turns the blades (.fb)
 const FAN_ART = {};
 // drawn inline until its picture has loaded, and for pumps; sl: Lian Li SL has its LEDs down the sides
 function fanIcon(look, pump, on) {
@@ -186,6 +186,16 @@ function fanRow(i, named) {
 }
 // a panel line: name and rpm, a bar of the speed read back, then a status only when it says more than “confirmed” (a ✓ then);
 // a channel on its QUADRO's own setting gets no bar: the QUADRO reports no speed for it
+// the speed over the last minutes as a small line, from the last break on; nothing when it stands
+function fanSpark(i) {
+  const h = FAN.hist[i] || [], p = h.slice(h.findLastIndex(x => x.lost || x.r == null) + 1), l = p[p.length - 1];
+  if (p.length < 2 || !l.r) return '';
+  const r = p.map(x => x.r), lo = Math.min(...r), span = Math.max(300, Math.max(...r) - lo), t0 = p[0].at, dt = l.at - t0 || 1;
+  const d = p.map(x => `${((x.at - t0) / dt * 100).toFixed(1)} ${(26 - (x.r - lo) / span * 20).toFixed(1)}`).join('L');
+  return `<svg class="fan-spark" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">` +
+    `<defs><linearGradient id="fspk-${i}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".34"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>` +
+    `<path d="M${d}L100 40L0 40Z" fill="url(#fspk-${i})"/><path class="ln" d="M${d}"/></svg>`;
+}
 function fanLine(i, named) {
   const f = fanCh(i), [st, cls] = fanState(i), m = cv('fans', fanKey(i), ''), p = f.pct == null || f.pct < 0 ? null : Math.round(f.pct);
   const okd = st === t('fans.st.ok'), ask = m && !f.em && f.want >= 0 && f.want !== p ? ' · ' + t('fans.asked', f.want) : '';
@@ -316,7 +326,7 @@ function drawFanHist(i) {
   line('r', p => p.r == null ? null : p.r / rmax, THEME.mid, [], 1.5);
   line('t', p => p.src === src && p.t != null ? (p.t - sc.lo) / (sc.hi - sc.lo) : null, `rgb(${THEME.ink})`, [1.5, 2.5], 1.5);
   line('w', p => p.w == null ? null : p.w / 100, THEME.hi, [5, 3], 1.5);
-  line('p', p => p.p == null ? null : p.p / 100, THEME.hi, [], 2);
+  line('p', p => p.p == null ? null : p.p / 100, THEME.run, [], 2);
   // under the pointer: the nearest reading and how long ago; else the last one
   const hv = FAN.hov != null && h.length ? h.reduce((a, p) => Math.abs(X(p.at) - FAN.hov) < Math.abs(X(a.at) - FAN.hov) ? p : a) : null;
   if (hv) { c.strokeStyle = `rgb(${THEME.ink})`; c.globalAlpha = .5; c.beginPath(); c.moveTo(Math.round(X(hv.at)) + .5, T); c.lineTo(Math.round(X(hv.at)) + .5, B); c.stroke(); c.globalAlpha = 1; }
@@ -354,7 +364,7 @@ function renderFanPanel() {
     return `<div class="card fan-tile${on(o.g === g.n && o.i == null)}" data-g="${g.n}"><div class="fan-gh"><button type="button" class="fan-hd">${fanTileIcon(g.m)}<b title="${esc(g.name)}">${esc(g.name)}</b><small>${esc(g.m.length ? fanMode(g.m[0]) : t('fans.empty'))}${g.m.length ? `<span data-live-t="${g.m[0]}"></span>` : ''}</small></button>` +
       (g.m.length ? `<button type="button" class="fan-fold" data-fold="${g.n}" aria-expanded="${!fold}" title="${esc(t(fold ? 'fans.unfold' : 'fans.fold'))}" aria-label="${esc(t(fold ? 'fans.unfold' : 'fans.fold'))}">${fold ? '▸' : '▾'}</button>` : '') + '</div>' +
       (fold ? '' : g.m.map(i => `<button type="button" class="fan-row fan-ln fan-mem${on(o.g === g.n && o.i === i)}" data-gm="${i}" data-live-f="${i}"></button>`).join('')) + '</div>'; };
-  const html = gs.map(grp).join('') + solo.map(i => `<div class="card fan-tile${on(!o.g && o.i === i)}" data-f="${i}"><button type="button" class="fan-hd">${fanTileIcon([i])}<b title="${esc(fanName(i))}">${esc(fanName(i))}</b><small>${esc(fanMode(i))}<span data-live-t="${i}"></span></small><span class="fan-row fan-ln" data-live-f="${i}"></span></button></div>`).join('');
+  const html = gs.map(grp).join('') + solo.map(i => `<div class="card fan-tile${on(!o.g && o.i === i)}" data-f="${i}"><button type="button" class="fan-hd">${fanTileIcon([i])}<b title="${esc(fanName(i))}">${esc(fanName(i))}</b><small>${esc(fanMode(i))}<span data-live-t="${i}"></span></small><span class="fan-row fan-ln" data-live-f="${i}"></span></button><span data-spark="${i}"></span></div>`).join('');
   const sig = html + LANG;
   if (FAN.sig !== sig) {   // rebuilt only when something on it changes, so a status keeps focus where it is
     const a = document.activeElement, fk = a && $('#fan-panel').contains(a) && (a.dataset.gm != null ? `[data-gm="${a.dataset.gm}"]` : a.dataset.fold ? `[data-fold="${a.dataset.fold}"]` : a.closest('[data-g]') ? `[data-g="${a.closest('[data-g]').dataset.g}"] .fan-hd` : a.closest('[data-f]') ? `[data-f="${a.closest('[data-f]').dataset.f}"] .fan-hd` : '');
@@ -362,6 +372,7 @@ function renderFanPanel() {
     if (fk) { const b = $('#fan-panel').querySelector(fk); if (b) b.focus(); }
   }
   $$('#fan-panel [data-live-f]').forEach(el => { el.innerHTML = fanLine(+el.dataset.liveF, !!el.closest('[data-g]')); });
+  $$('#fan-panel [data-spark]').forEach(el => { el.innerHTML = fanSpark(+el.dataset.spark); });
   // a curve's source temperature beside its name in the tile's header
   $$('#fan-panel [data-live-t]').forEach(el => { const i = +el.dataset.liveT, T = cv('fans', fanKey(i), '') === 'curve' ? fanTemp(fanSrc(i)) : null;
     el.textContent = T == null ? '' : ' ' + fanDeg(T); });

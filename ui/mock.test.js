@@ -1196,6 +1196,16 @@
     await fanReset();
   });
 
+  test('fans: the line in a tile is the speed since the last break, none when it stands', async () => {
+    await fresh(); await fanReset();
+    const now = Date.now(), put = (...r) => { FAN.hist[0] = r.map((x, k) => ({ at: now - (r.length - k) * 2000, src: 'gpu', em: '', ...x })); return fanSpark(0); };
+    const pts = s => s.match(/class="ln" d="M([^"]*)"/)[1].split('L').length;
+    ok(put({ r: 900, p: 50 }) === '' && put() === '', 'a line out of one reading');
+    ok(pts(put({ r: 900, p: 50 }, { lost: 1 }, { r: 910, p: 50 }, { r: 950, p: 50 })) === 2, 'the lost link is drawn over');
+    ok(put({ r: 900, p: 50 }, { r: 0, p: 0 }) === '' && put({ r: 900, p: 50 }, { r: null, p: 50 }) === '', 'a line for a fan that stands');
+    FAN.hist[0] = []; await fanReset();
+  });
+
   test('fans: a reading that is not there stays a gap in the history, rpm and the read-back each on its own', async () => {
     await fresh(); await fanReset(); await fanSheetOf(0);
     const F = STATE.fans, f = F.f[0], keep = { rpm: f.rpm, pct: f.pct }, h = () => FAN.hist[0], older = () => h().forEach(p => { p.at -= 3000; });
@@ -2228,6 +2238,7 @@
     const plans = $$('#pro-plans li').map(li => li.textContent);
     ok(!shut('#pro-plans') && plans.length === 4 && plans[1].includes(t('pro.save', 25)) && plans[2].includes(t('pro.save', 37)) && !/%/.test(plans[0] + plans[3]), 'the plans: ' + plans.join(' | '));
     // each plan's button opens its own checkout
+    ok($$('#pro-plans em').length === 4 && $$('#pro-plans em').every(e => /^\$?[\d.,]+(\s\$)?$/.test(e.textContent)), 'the prices apart from their words: ' + plans.join(' | '));
     sent.length = 0; $$('#pro-plans [data-plan]').forEach(b => b.click());
     ok(sent.filter(m => m.cmd === 'open').map(m => m.what).join() === 'pro-m,pro-h,pro-y,pro-l', 'the plan buttons: ' + JSON.stringify(sent));
     $('main').scrollTop = 0; showTab('home');   // Settings is left at its top, as the tests after this one found it before
@@ -2350,12 +2361,12 @@
     const n = () => [...Q.values()].filter(c => c === animate).length;
     const tick = () => { const q = [...Q.values()]; Q.clear(); now += 34; q.forEach(c => c(now)); };
     try {
-      showTab('effects'); motion('0'); await wait(80);
+      showTab('effects'); FX_TAB = 'fx'; buildEffects(); motion('0'); await wait(80);
       caf(ANIM.raf); ANIM.raf = 0;
       window.requestAnimationFrame = cb => (Q.set(++id, cb), id);
       window.cancelAnimationFrame = i => Q.delete(i);
       document.body.classList.remove('idle');
-      const cvs = $('#fx-grid .fx canvas'); ok(cvs, 'no effect card');
+      const cvs = $('#fx-stage canvas'); ok(cvs, 'no stage');
       cvs.scrollIntoView({ block: 'center' }); await wait(0); Q.clear(); ANIM.raf = PDLG.raf = CMP.raf = 0;   // the scroll woke it into the fake queue
       cvs._sig = ''; ANIM.last = 0; previewWake(); tick();
       ok(cvs._sig, 'the card was not drawn in the one pass: ' + JSON.stringify([tab, ANIM.raf, n(), cvs.getBoundingClientRect().top, innerHeight]));
@@ -2382,19 +2393,6 @@
       body.classList.add('idle'); await wait(0);
       ok(!run().length, 'still running behind other windows: ' + run().join(', '));
     } finally { body.classList.remove('idle'); motionBack(w); }
-  });
-
-  test('picking another effect sends one ring of light out behind the cards; the same one again, or animations off, none', async () => {
-    const was = S.effect, m = cv('general', 'ui_motion', 'sys'), rings = () => $$('#ambient u').length, other = was === 'lava' ? 'flow' : 'lava';
-    const motion = v => { setCfg('general', 'ui_motion', v); applyMotion(); };
-    try {
-      $('#ambient u')?.remove();
-      motion('0'); fxPick(other); ok(!rings(), 'a ring with animations off');
-      fxPick(was); motion('1'); fxPick(was); ok(!rings(), 'a ring for the effect that was already on');
-      if (document.hidden) return;   // a hidden window draws none, see lightWave()
-      fxPick(other); ok(rings() === 1, rings() + ' rings for a new effect');
-      $('#ambient u').getAnimations().forEach(a => a.finish()); await until(() => !rings(), 'the ring to go');
-    } finally { motion('0'); fxPick(was); motion(m); }
   });
 
   // the first-run guide: each test sets its own devices and puts the sample ones back
@@ -2806,7 +2804,9 @@
     await fresh(); showTab('devices'); $('#cat-reset').click();
     const g = $('#cat-grid'), lst = $('#cat-view [data-v="list"]'), h = CATV.find(x => x.k === 'gpu'), z = h.zone, was = cv(z, 'brightness', '');
     try {
-      ok(!g.classList.contains('list') && !$$('.cat-br', g).length, 'the cards have a brightness, or start as a list');
+      ok(g.classList.contains('list'), 'does not start as a list');
+      $('#cat-view [data-v="cards"]').click();
+      ok(!g.classList.contains('list') && !$$('.cat-br', g).length, 'the cards have a brightness, or did not come');
       lst.click();
       ok(g.classList.contains('list') && lst.getAttribute('aria-pressed') === 'true' && JSON.parse(localStorage.getItem('cat')).view === 'list', 'the list not on or not kept');
       ok($$('.cat-tile', g).length === CATV.length && $$('.cat-tile .cat-pw', g).length === CATV.filter(x => devicePower(x)).length, 'a row or a switch missing');
@@ -2822,8 +2822,8 @@
       ok(g.classList.contains('list'), 'the list not kept on the way back');
       $('#cat-reset').click();
       ok(g.classList.contains('list'), 'reset of the filters dropped the view');
-      $('#cat-view [data-v=""]').click();
-      ok(!g.classList.contains('list') && !$$('.cat-br', g).length && JSON.parse(localStorage.getItem('cat')).view === '', 'back to cards');
+      $('#cat-view [data-v="cards"]').click();
+      ok(!g.classList.contains('list') && !$$('.cat-br', g).length && JSON.parse(localStorage.getItem('cat')).view === 'cards', 'back to cards');
     } finally { CAT.view = ''; saveCat(); if (was !== '') setCfg(z, 'brightness', was); buildCatalog(); }
   });
 
@@ -3124,7 +3124,7 @@
     }
     for (const b of cards) {
       const id = b.dataset.id, txt = b.querySelector('b').textContent + ' ' + b.querySelector('small').textContent;
-      ok(!/(^|\s)(fx|short)\./.test(txt) && b.querySelector('canvas') && !/^desc\./.test(t('desc.' + id)), 'card ' + id + ': ' + txt);
+      ok(!/(^|\s)(fx|short)\./.test(txt) && fxSpec(b) && !/^desc\./.test(t('desc.' + id)), 'card ' + id + ': ' + txt);
       ok(!!b.querySelector('.tag:not(.demo)') === !!FX_NEEDS[id] && !!b.querySelector('.tag.demo') === !!FX_DEMO[id], 'badges of ' + id);
     }
     ok(fxName('twinkle') === t('fx.twinkle') && fxName('meteor') === t('fx.meteor'), 'names');
@@ -4075,16 +4075,34 @@
     } finally { S.discord = was; setCfg('discord', 'on', '0'); updateDiscord(); }
   });
 
+  test('the stage: a name pointed at in the library is shown there and flows in, nothing reaches the lights, leaving brings the look that is on back', async () => {
+    await fresh(); const w = motionWas(), was = S.effect;
+    try {
+      motion('1'); showTab('effects'); FX_TAB = 'fx'; buildEffects(); await wait(120);
+      const G = $('#fx-grid'), b = () => G.querySelector('[data-id="fire"]'), cap = $('#fx-stage .fx-cap'), n = sent.length, over = pt => b().dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: pt }));
+      ok(was !== 'fire' && !$('#fx-stage').classList.contains('hidden') && !G.querySelector('.fx[data-id] canvas'), 'the library: ' + was);
+      previewWake(); await until(() => STAGE.sig.startsWith(was), 'the look that is on');
+      over('touch'); await wait(200); ok(!STAGE.hov, 'a finger shows a look instead of lighting it');
+      over('mouse'); await until(() => STAGE.hov === 'fire' && STAGE.sig.startsWith('fire'), 'the look pointed at');
+      ok(cap.classList.contains('on') && cap.textContent === fxName('fire') + t('short.fire'), 'the caption: ' + cap.textContent);
+      G.dispatchEvent(new PointerEvent('pointerleave')); await until(() => STAGE.sig.startsWith(was), 'the look that is on, again');
+      ok(!cap.classList.contains('on') && S.effect === was && !sent.slice(n).some(o => ['effect', 'preset', 'brightness'].includes(o.cmd)), 'pointing reached the lights');
+      over('mouse'); await until(() => STAGE.hov === 'fire', 'pointed at again'); buildEffects(); await wait(60); ok(STAGE.hov === 'fire', 'a state from the core, the list built anew, takes the look off the stage');
+      FX_TAB = 'presets'; buildEffects(); ok(!STAGE.hov && $('#fx-stage').classList.contains('hidden') && G.querySelector('.fx canvas'), 'the presets without their tiles');
+    } finally { stageOn(''); FX_TAB = 'fx'; buildEffects(); motionBack(w); showTab('home'); }
+  });
+
   test('home: a look is tried on in the picture alone; what would not follow keeps its colours; leaving brings the real light back; a click lights it', async () => {
     await fresh(); showTab('home'); await wait(80);
     const R = $('#home-rail'), tile = R.querySelector('[data-id="fire"]'), over = (el, pt) => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: pt }));
-    ok(tile && !tile.classList.contains('on') && !R.querySelector('[data-id="off"], [data-id="custom"], [data-id="screen"]'), 'the row: ' + [...R.children].map(b => b.textContent));
+    ok(tile && !R.querySelector('canvas') && !tile.classList.contains('on') && !R.querySelector('[data-id="off"], [data-id="custom"], [data-id="screen"]'), 'the row: ' + [...R.children].map(b => b.textContent));
     ok(BUILTIN.every(B => R.querySelector(`[data-builtin="${B.id}"]`)) && presets().every(P => R.querySelector(`[data-preset="${P.id}"]`)), 'a ready-made look or a preset is missing');
     const n = sent.length, was = S.effect, h = HERO.hits.find(x => x.k === 'ext' && tryFollows(x)), z = h.zone;
     over(tile, 'touch'); await wait(200); ok(!TRY.on, 'a finger tries a look on instead of lighting it');
     try {
       over(tile, 'mouse'); await until(() => TRY.on && $('#home-sum-fx').textContent === fxName('fire'), 'the look tried on');
       ok($('#home-sum-st').textContent === t('rail.try') && S.effect === was, 'not said to be a try, or the effect changed');
+      await until(() => STAGE.sig.startsWith('fire'), 'the look on the stage behind the names');
       const T = tryTarget(TRY.on, 1);
       ok(T.ext[h.i].join() !== (TRY.real.ext[h.i] || []).join(), 'a device that follows shows no change');
       STATE.cfg[z] = Object.assign({}, STATE.cfg[z], { effect: 'lava' }); setCfgLocal(z, 'effect', 'lava');

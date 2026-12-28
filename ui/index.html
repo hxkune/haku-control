@@ -14,7 +14,6 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="ambient" id="ambient"><i class="p0"><b></b></i><i class="p1"><b></b></i><i class="p2"><b></b></i><i class="p3"><b></b></i></div>
 
 <aside class="side">
   <div class="brand" id="brand"><div class="logo" id="logo" aria-hidden="true"></div><div class="word">control</div></div>
@@ -97,8 +96,8 @@
       </div>
       <div class="chips" id="chips"></div>
     </div>
-    <div class="chip-pop hidden" id="chip-pop"></div>
   </header>
+  <div class="chip-pop hidden" id="chip-pop"></div>   <!-- outside: the glass header would shift a fixed box -->
 
   <!-- ============ HOME: the widget panel ============ -->
   <section class="tab active" id="tab-home">
@@ -111,6 +110,7 @@
     <!-- what is on now (the profile is the picker above): the effect, how many devices haku lights, where to change them -->
     <!-- and the looks to switch to: pointing at one tries it on in the picture above, a click lights it (app.js TRY) -->
     <div class="card home-fx hidden" id="home-sum">
+      <canvas id="home-stage" aria-hidden="true"></canvas>
       <div class="home-sum">
         <div class="what"><b id="home-sum-fx"></b><small id="home-sum-st"></small></div>
         <div class="btn-row"><button class="btn small ghost rail-go" type="button" id="rail-prev" data-i18n-title="rail.prev" data-i18n-aria="rail.prev">‹</button><button class="btn small ghost rail-go" type="button" id="rail-next" data-i18n-title="rail.next" data-i18n-aria="rail.next">›</button>
@@ -148,6 +148,8 @@
       <div class="fx-col">
         <div class="seg fx-tabs" id="fx-tabs"><button data-v="fx"><span data-i18n="fx.tab.fx">Effects</span><i></i></button><button data-v="presets"><span data-i18n="fx.tab.presets">My presets</span><i></i></button><button data-v="community"><span data-i18n="fx.tab.community">Community</span><i></i></button></div>
         <button class="btn fx-tune" id="fx-tune" type="button"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span data-i18n="fx.tune">Adjust effect</span><b id="fx-tune-name"></b></button>
+        <!-- the look that is on, or the one pointed at in the list under it -->
+        <div class="fx-stage hidden" id="fx-stage" aria-hidden="true"><canvas></canvas><div class="fx-cap"><b></b><small></small></div></div>
         <div class="fx-grid" id="fx-grid"></div>
       </div>
       <div class="card fx-side">
@@ -380,7 +382,7 @@
       <select class="select cat-sel" id="cat-brand" data-i18n-title="cat.brand"></select>
       <select class="select cat-sel" id="cat-type" data-i18n-title="cat.type"></select>
       <select class="select cat-sel" id="cat-state" data-i18n-title="cat.state"></select>
-      <div class="seg" id="cat-view" role="group" data-i18n-aria="cat.view"><button type="button" data-v="" data-i18n="cat.cards">Cards</button><button type="button" data-v="list" data-i18n="cat.list">List</button></div>
+      <div class="seg" id="cat-view" role="group" data-i18n-aria="cat.view"><button type="button" data-v="list" data-i18n="cat.list">List</button><button type="button" data-v="cards" data-i18n="cat.cards">Cards</button></div>
     </div>
     <p class="cat-count muted" id="cat-count" role="status"></p>
     <div class="cat-grid" id="cat-grid"></div>
@@ -829,21 +831,6 @@
           <div class="bk-btns"><button class="btn small ghost" id="bk-save"><span data-i18n="bk.save">Save a backup</span></button><button class="btn small ghost" id="bk-load"><span data-i18n="bk.load">Restore</span></button></div>
         </div>
       </div>
-      <div class="card" data-cat="about">
-        <h3 data-i18n="set.about.h">About</h3>
-        <div class="about mt"><div class="mark"></div>
-          <div><h3>haku control</h3><p id="about1"></p><p data-i18n="about2"></p><p class="about-lic" data-i18n="about3"></p></div></div>
-        <details class="trouble comp" id="comp"><summary data-i18n="comp.title">Components and licenses</summary><div id="comp-list"></div></details>
-        <div class="btn-row pc-only"><button class="btn small ghost" type="button" id="wn-open"><span data-i18n="wn.open">What's new</span></button></div>
-        <div class="set-row pc-only hidden" id="upd-row">
-          <div><b data-i18n="upd">Updates</b><p class="muted" id="upd-status"></p></div>
-        </div>
-        <div class="btn-row pc-only hidden" id="upd-btns">
-          <button class="btn small primary" id="upd-install"></button>
-          <button class="btn small ghost" id="upd-get"></button>
-          <button class="btn small ghost" id="upd-now" data-i18n="upd.now">Check now</button>
-        </div>
-      </div>
       <div class="card lead pro-card hidden" id="pro-card" data-cat="about">
         <div class="card-head"><h3>haku Pro</h3><span class="pro-badge" id="pro-badge"></span></div>
         <p class="pro-state" id="pro-state"></p>
@@ -857,6 +844,21 @@
         <div class="btn-row">
           <button class="btn small primary" id="pro-buy"><span data-i18n="pro.buy">Get Pro</span></button>
           <button class="btn small danger hidden" id="pro-remove"><span data-i18n="pro.remove">Remove key</span></button>
+        </div>
+      </div>
+      <div class="card" data-cat="about">
+        <h3 data-i18n="set.about.h">About</h3>
+        <div class="about mt"><div class="mark"></div>
+          <div><h3>haku control</h3><p id="about1"></p><p data-i18n="about2"></p><p class="about-lic" data-i18n="about3"></p></div></div>
+        <details class="trouble comp" id="comp"><summary data-i18n="comp.title">Components and licenses</summary><div id="comp-list"></div></details>
+        <div class="btn-row pc-only"><button class="btn small ghost" type="button" id="wn-open"><span data-i18n="wn.open">What's new</span></button></div>
+        <div class="set-row pc-only hidden" id="upd-row">
+          <div><b data-i18n="upd">Updates</b><p class="muted" id="upd-status"></p></div>
+        </div>
+        <div class="btn-row pc-only hidden" id="upd-btns">
+          <button class="btn small primary" id="upd-install"></button>
+          <button class="btn small ghost" id="upd-get"></button>
+          <button class="btn small ghost" id="upd-now" data-i18n="upd.now">Check now</button>
         </div>
       </div>
       <div class="card pc-only hidden" id="ref-card" data-cat="about">

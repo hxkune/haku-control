@@ -38,7 +38,7 @@ const nanoName = c => (c && c.name) || 'Nanoleaf';
 let tab = 'home';
 const SHEET = { kind: null, moved: [], page: '', back: null };
 // the Devices catalogue's search and filters, kept across visits and restarts (see buildCatalog); CATV: the tiles shown
-const CAT = { q: '', where: '', brand: '', type: '', state: '', view: '' };   // view: '' cards, 'list' compact rows
+const CAT = { q: '', where: '', brand: '', type: '', state: '', view: '' };   // view: 'cards', else compact rows
 try { Object.assign(CAT, JSON.parse(localStorage.getItem('cat') || '{}')); } catch (e) { }
 const saveCat = () => { try { localStorage.setItem('cat', JSON.stringify(CAT)); } catch (e) { } };
 let CATV = [];   // the open device sheet (see openSheet)
@@ -136,13 +136,13 @@ function groupNew() {
 // ---- themes: [general] theme = dark (default) | grey | light, as html[data-theme]; the canvas takes the page's
 // colours for its frames, labels and tooltip (the hardware it draws stays dark, like the real thing).
 const THEMES = ['dark', 'grey', 'light'];
-const THEME = { ink: '255, 255, 255', hi: '#d8d8d8', mid: '#8a8a8a', lo: '#4e4e4e', tip: '#121212', warn: '#f0b44a' };
+const THEME = { ink: '255, 255, 255', hi: '#d8d8d8', mid: '#8a8a8a', lo: '#4e4e4e', tip: '#151515', panel: '#0f0f0f', warn: '#f0b44a', run: '#3ecf8e' };
 const inkA = a => `rgba(${THEME.ink}, ${a})`;
 function applyTheme() {
   const want = cv('general', 'theme', 'dark'), th = THEMES.includes(want) ? want : 'dark';   // a hidden theme of old versions: dark
   if (th === 'dark') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = th;
   const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim();
-  Object.assign(THEME, { ink: g('--ink'), hi: g('--text'), mid: g('--muted'), lo: g('--faint'), tip: g('--menu'), warn: g('--warn') });
+  Object.assign(THEME, { ink: g('--ink'), hi: g('--text'), mid: g('--muted'), lo: g('--faint'), tip: g('--menu'), panel: g('--panel'), warn: g('--warn'), run: g('--run') });
   $$('#theme button').forEach(b => b.classList.toggle('on', b.dataset.v === th));
 }
 
@@ -726,7 +726,6 @@ function fxFilter() {
 }
 const favs = () => cv('general', 'fav', '').split(',').filter(Boolean);
 function fxPick(id) {
-  if (id !== S.effect) lightWave(id);
   undoPush('', 'fx', S.effect); S.effect = id; setCfgLocal('general', 'preset', ''); send({ cmd: 'effect', id }); renderEffectSide(); markEffect();
 }
 function presetPick(P) {
@@ -736,14 +735,23 @@ function presetPick(P) {
   flushSets(); undoReset(); send({ cmd: 'preset', id: String(P.id) });
   renderEffectSide(); markEffect();
 }
+{
+  const G = $('#fx-grid'), name = e => e.target.closest('.fx[data-id]');
+  G.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; clearTimeout(STAGE.wait); const b = name(e); if (b && b.dataset.id !== STAGE.hov) STAGE.wait = setTimeout(() => stageOn(b.dataset.id), STAGE.hov ? 40 : 120); });
+  G.addEventListener('pointerleave', () => stageOn(''));
+  G.addEventListener('focusin', e => { const b = name(e); if (b && b.matches(':focus-visible')) stageOn(b.dataset.id); });
+  G.addEventListener('focusout', () => stageOn(''));
+}
 function buildEffects() {
   const grid = $('#fx-grid');
+  if (STAGE.hov && (FX_TAB !== 'fx' || grid.contains(document.activeElement) && !grid.matches(':hover'))) stageOn('');   // the focus goes with its button
   grid.innerHTML = '';
   if (FX_TAB !== 'fx' && FX_TAB !== 'presets' && FX_TAB !== 'community') FX_TAB = activePreset() ? 'presets' : 'fx';
   const tabs = $$('#fx-tabs button');
   tabs.forEach(b => b.classList.toggle('on', b.dataset.v === FX_TAB));
   tabs[0].querySelector('i').textContent = fxCards().length;
   tabs[1].querySelector('i').textContent = presets().length || '';
+  $('#fx-stage').classList.toggle('hidden', FX_TAB !== 'fx'); grid.classList.toggle('names', FX_TAB === 'fx');
   if (FX_TAB === 'community') { buildCommunity(grid); return; }
   if (FX_TAB === 'fx') {
     // in groups (the starred ones first), each effect once
@@ -762,7 +770,7 @@ function buildEffects() {
         const b = document.createElement('button'), on = fav.includes(e.id);
         b.className = 'fx'; b.dataset.id = e.id;
         const tags = (FX_NEEDS[e.id] ? `<span class="tag" title="${t(FX_NEEDS[e.id] + '.t')}">${t(FX_NEEDS[e.id])}</span>` : '') + (FX_DEMO[e.id] ? `<span class="tag demo" title="${t('fx.demo.t')}">${t('fx.demo')}</span>` : '');
-        b.innerHTML = `<div class="top"><b>${fxName(e.id)}</b><i class="star${on ? ' on' : ''}" title="${t(on ? 'fx.unfav' : 'fx.fav')}">${on ? '★' : '☆'}</i></div><small>${t('short.' + e.id)}</small>${tags ? `<div class="tags">${tags}</div>` : ''}<canvas></canvas>`;
+        b.innerHTML = `<div class="top"><b>${fxName(e.id)}</b><i class="star${on ? ' on' : ''}" title="${t(on ? 'fx.unfav' : 'fx.fav')}">${on ? '★' : '☆'}</i></div><small>${t('short.' + e.id)}</small>${tags ? `<div class="tags">${tags}</div>` : ''}`;
         b.addEventListener('click', ev => {
           if (ev.target.closest('.star')) { ev.stopPropagation(); setCfg('general', 'fav', (on ? fav.filter(x => x !== e.id) : fav.concat(e.id)).join(',')); buildEffects(); return; }
           fxPick(e.id);
@@ -2393,32 +2401,34 @@ function updateBrand() { }   // monochrome UI: the brand does not follow the pal
 
 // the saved settings of an effect as its preview reads them (wave keeps its own dir and size)
 const fxGetter = id => id === 'wave' ? k => k === 'dir' ? cv('wave', 'dir', 'right') : +cv('wave', 'size', 2) : k => fxParamValue(id, k, cv(id, k, ''));
-// glow: the band takes the top 70% and its light falls off under it (cheaper than a blur at 30 fps);
-// spill: a lit line along the card's bottom edge and its light rising softly up the card
-function drawStrip(cv2, cols, mode) {
-  const glow = mode === 'glow';
-  const c = cv2.getContext('2d'), w = cv2.width, h = cv2.height, bh = glow ? Math.round(h * .7) : h;
+function drawStrip(cv2, cols) {
+  const c = cv2.getContext('2d'), w = cv2.width, h = cv2.height;
   const g = c.createLinearGradient(0, 0, w, 0);
   cols.forEach((col, i) => g.addColorStop(i / (cols.length - 1), css(col.map(v => Math.min(255, v)))));
   c.clearRect(0, 0, w, h);
-  c.fillStyle = g;
-  if (glow) {
-    c.globalAlpha = .6; c.fillRect(0, bh, w, h - bh); c.globalAlpha = 1;
-    const f = c.createLinearGradient(0, bh, 0, h); f.addColorStop(0, 'rgba(0,0,0,0)'); f.addColorStop(1, 'rgba(0,0,0,1)');
-    c.globalCompositeOperation = 'destination-out'; c.fillStyle = f; c.fillRect(0, bh, w, h - bh);
-    c.globalCompositeOperation = 'source-over'; c.fillStyle = g;
-  }
-  c.fillRect(0, 0, w, bh);
-  if (mode === 'spill') {
-    const f = c.createLinearGradient(0, 0, 0, h);
-    [[0, 0], [.35, .03], [.65, .14], [.88, .38], [1, .6]].forEach(([o, a]) => f.addColorStop(o, `rgba(0,0,0,${a})`));
-    c.globalCompositeOperation = 'destination-in'; c.fillStyle = f; c.fillRect(0, 0, w, h);
-    c.globalCompositeOperation = 'source-over'; c.fillStyle = g; c.fillRect(0, h - 2 * devicePixelRatio, w, 2 * devicePixelRatio);
-    return;
-  }
-  const sh = c.createLinearGradient(0, 0, 0, bh);
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  const sh = c.createLinearGradient(0, 0, 0, h);
   sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(.5, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,.1)');
-  c.fillStyle = sh; c.fillRect(0, 0, w, bh);
+  c.fillStyle = sh; c.fillRect(0, 0, w, h);
+}
+// the look as light rising from the foot, higher where it is brighter. Painted one pixel per light into a tiny picture and
+// scaled up: smooth, and cheaper than a blur. A dark spot is no light, not black paint (the light theme shows the difference)
+const LIGHT = document.createElement('canvas');
+function drawLight(cvs, cols) {
+  const N = cols.length, H = 24, c = cvs.getContext('2d'), b = LIGHT.getContext('2d');
+  if (LIGHT.width !== N || LIGHT.height !== H) { LIGHT.width = N; LIGHT.height = H; }
+  const im = b.createImageData(N, H);
+  cols.forEach((col, i) => {
+    const m = Math.min(255, Math.max(...col)), v = m / 255, up = .45 + .5 * v;
+    for (let r = 0; r < H; r++) {
+      const a = Math.max(0, 1 - (1 - (r + .5) / H) / up), p = (r * N + i) * 4;
+      for (let k = 0; k < 3; k++) im.data[p + k] = m ? col[k] * 255 / m : 0;
+      im.data[p + 3] = 255 * v * a * a * (3 - 2 * a);
+    }
+  });
+  b.putImageData(im, 0, 0);
+  c.clearRect(0, 0, cvs.width, cvs.height); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+  c.drawImage(LIGHT, .5, 0, N - 1, H - .5, 0, 0, cvs.width, cvs.height);
 }
 // the effect previews: ~30 frames a second, only on Home and the Effects tab with the window in sight (previewWake
 // starts it again); a still picture (animations off, or a static colour) is drawn only when it changes, and with animations
@@ -2433,7 +2443,31 @@ function fxSpec(b) {
   const P = C ? { effect: C.effect, palette: (C.palette || []).join(', '), speed: C.speed } : DR ? { effect: 'custom', palette: '', speed: '' } : B || (b.dataset.preset ? presets().find(p => p.id === +b.dataset.preset) : null), id = P ? P.effect : b.dataset.id;
   if (!id) return null;
   const get = DR ? k => cv(DR, k, '') : B ? k => fxParamValue(id, k, B.fx[k] ?? '') : id === 'custom' && P && P.id ? k => cv('preset.' + P.id, 'fx.' + k, '') : fxGetter(id), pal = P && parsePal(P.palette).length ? parsePal(P.palette) : effPal(id);
-  return { id, pal, get, spd: fxClockSpeed(id, P && P.speed ? P.speed : cv(id, 'speed', cv('general', 'speed', 5)), get), glow: !!C, bri: +(P && P.bri) || 0 };
+  return { id, pal, get, spd: fxClockSpeed(id, P && P.speed ? P.speed : cv(id, 'speed', cv('general', 'speed', 5)), get), bri: +(P && P.bri) || 0 };
+}
+const fitCanvas = c => { const d = devicePixelRatio; if (c.width !== Math.round(c.clientWidth * d) || c.height !== Math.round(c.clientHeight * d)) { c.width = Math.round(c.clientWidth * d); c.height = Math.round(c.clientHeight * d); c._sig = ''; } };
+// the stage: the look that is on, or the one pointed at (Home's row: TRY; the library's list: STAGE.hov); one look flows
+// into the next
+const STAGE = { hov: '', wait: 0, sig: '', cols: null, end: 0 }, STAGE_MS = 600;
+function stageOn(id) {   // an effect of the library's list, or '': by its id, for every state from the core builds the list anew
+  clearTimeout(STAGE.wait); STAGE.hov = id;
+  const cap = $('#fx-stage .fx-cap'); cap.classList.toggle('on', !!id);
+  if (id) { cap.querySelector('b').textContent = fxName(id); cap.querySelector('small').textContent = t('short.' + id); }
+  previewWake();
+}
+function drawStage(now, time, calm) {
+  const home = tab === 'home', cvs = $(home ? '#home-stage' : '#fx-stage canvas'), r = cvs.getBoundingClientRect();
+  if (!r.width || r.bottom <= 0 || r.top >= innerHeight) return;
+  const P = activePreset(), sp = (home ? TRY.on : STAGE.hov && fxSpec({ dataset: { id: STAGE.hov } })) || fxSpec({ dataset: P ? { preset: P.id } : { id: S.effect } });
+  if (!sp) return;
+  fitCanvas(cvs);
+  const sig = sp.id + sp.pal;
+  if (sig !== STAGE.sig) { STAGE.end = now + STAGE_MS; STAGE.sig = sig; }
+  const left = calm || !STAGE.cols ? 0 : Math.max(0, (STAGE.end - now) / STAGE_MS);
+  if (!left && (calm || stillFx(sp.id))) { if (cvs._sig === sig) return; cvs._sig = sig; } else cvs._sig = '';
+  const cols = fxPreview(sp.id, sp.pal.map(hex2rgb), time * sp.spd, 28, sp.get);
+  STAGE.cols = cols.map((c, i) => left ? mix(STAGE.cols[i], c, .1 + .9 * (1 - left) ** 2) : c.slice());
+  drawLight(cvs, STAGE.cols);
 }
 function animate(now) {
   ANIM.raf = 0;
@@ -2447,11 +2481,12 @@ function animate(now) {
     const r = cvs.getBoundingClientRect(); if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;   // only the cards on screen (hidden ones measure 0)
     const sp = fxSpec(b); if (!sp) continue;
     const { id, pal, spd } = sp;
-    if (cvs.width !== cvs.clientWidth * devicePixelRatio) { cvs.width = cvs.clientWidth * devicePixelRatio; cvs.height = cvs.clientHeight * devicePixelRatio; cvs._sig = ''; }
-    const sig = id + pal + (sp.glow ? 'g' : 's');
+    fitCanvas(cvs);
+    const sig = id + pal;
     if (calm || stillFx(id)) { if (cvs._sig === sig) continue; cvs._sig = sig; } else cvs._sig = '';
-    drawStrip(cvs, fxPreview(id, pal.map(hex2rgb), t * spd, 28, sp.get), sp.glow ? 'glow' : 'spill');
+    drawLight(cvs, fxPreview(id, pal.map(hex2rgb), t * spd, 28, sp.get));
   }
+  drawStage(now, t, calm);
   if (calm) { cancelAnimationFrame(ANIM.raf); ANIM.raf = 0; }
 }
 function previewWake() {
@@ -2479,6 +2514,7 @@ new ResizeObserver(sizeCanvases).observe($('main'));   // also follows the sideb
 
 function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, Math.max(0, w), Math.max(0, h), Math.max(0, r)); }
 const lit = col => col && col !== OFF;
+const colA = (col, a) => col.replace('rgb(', 'rgba(').replace(')', `,${a})`);
 function avgColor(list) {
   const on = list.filter(lit);
   if (!on.length) return null;
@@ -2865,12 +2901,12 @@ function drawFixture(c, X, Y, W, H, type, cols, on, keys) {
     const rr = (x, y, w, h, r) => { c.beginPath(); c.roundRect(ox + x * s, oy + y * s, w * s, h * s, r * s); };
     const grad = (y0, y1, a, b) => { const g = c.createLinearGradient(0, oy + y0 * s, 0, oy + y1 * s); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
     const cg = c.createLinearGradient(ox, oy, ox + L.w * s, oy + L.h * s);
-    [[0, '#222226'], [.5, '#141417'], [1, '#1c1c20']].forEach(([o, k]) => cg.addColorStop(o, k));
+    [[0, '#222222'], [.5, '#141414'], [1, '#1c1c1c']].forEach(([o, k]) => cg.addColorStop(o, k));
     c.save(); if (glow) { c.shadowColor = glow; c.shadowBlur = 18 * dp; }
     rr(2, 2, L.w - 4, L.h - 4, 8); c.fillStyle = cg; c.fill(); c.restore();
-    c.strokeStyle = '#383840'; c.lineWidth = 1.5 * s; c.stroke();
-    c.lineWidth = s; L.plates.forEach(p => { rr(...p, 4); c.fillStyle = '#0c0c0e'; c.fill(); c.strokeStyle = '#1f1f24'; c.stroke(); });
-    c.fillStyle = '#383842'; (L.dots || []).forEach(x => { c.beginPath(); c.arc(ox + (14 + x) * s, oy + 22 * s, 2 * s, 0, Math.PI * 2); c.fill(); });
+    c.strokeStyle = '#393939'; c.lineWidth = 1.5 * s; c.stroke();
+    c.lineWidth = s; L.plates.forEach(p => { rr(...p, 4); c.fillStyle = '#0c0c0c'; c.fill(); c.strokeStyle = '#202020'; c.stroke(); });
+    c.fillStyle = '#393939'; (L.dots || []).forEach(x => { c.beginPath(); c.arc(ox + (14 + x) * s, oy + 22 * s, 2 * s, 0, Math.PI * 2); c.fill(); });
     c.lineWidth = .8 * s;
     L.keys.forEach(([x, y, w, h, m], j) => {
       // a keyboard lit in zones takes its colours across the board, one lit per key in reading order
@@ -2881,8 +2917,8 @@ function drawFixture(c, X, Y, W, H, type, cols, on, keys) {
         c.fillStyle = kc; c.fill(); c.strokeStyle = kc; c.stroke();
         rr(x + 2.5, y + 2, w - 5, h - 6, 1.5); c.fillStyle = 'rgba(0,0,0,.4)'; c.fill();   // the keycap top over the glow
       } else {
-        c.fillStyle = m ? grad(y, y + h, '#34343c', '#25252b') : grad(y, y + h, '#2a2a30', '#1e1e22'); c.fill();
-        c.strokeStyle = m ? '#43434f' : '#383842'; c.stroke();
+        c.fillStyle = m ? grad(y, y + h, '#353535', '#262626') : grad(y, y + h, '#2b2b2b', '#1e1e1e'); c.fill();
+        c.strokeStyle = m ? '#444444' : '#393939'; c.stroke();
       }
     });
   } else if (type === 'gate') {   // Divoom Times Gate: five square screens in a row on one bar, on two feet
@@ -3081,14 +3117,19 @@ function heroHeight() {
   more.classList.toggle('hidden', L.rows < 2 || !!HERO.arrange);
   const ml = t(cut ? 'hero.expand' : 'hero.collapse');
   if (more.dataset.v !== ml) { more.dataset.v = ml; more.querySelector('span').textContent = ml; more.classList.toggle('open', !cut); }
-  const h = Math.round((cut ? L.first : L.height) + (HERO.arrange ? bar.offsetHeight + 12 : 0));
+  const h = Math.round((cut ? L.first - 2 : L.height) + (HERO.arrange ? bar.offsetHeight + 12 : 0));
   if (+el.dataset.h !== h) { el.dataset.h = h; el.style.height = h + 'px'; }
 }
-// a tile's outline: faceted like the cards (top-left and bottom-right corners cut)
-function tilePath(c, x, y, w, h, cut) {
+// a tile's outline: rounded like the cards
+// the rim of a tile, lit from above like the cards' (--edge)
+function tileEdge(c, y, h) {
+  const g = c.createLinearGradient(0, y, 0, y + h), light = THEME.ink === '0, 0, 0';
+  g.addColorStop(0, inkA(light ? .03 : .2)); g.addColorStop(.45, inkA(.05)); g.addColorStop(1, inkA(light ? .1 : .02));
+  return g;
+}
+function tilePath(c, x, y, w, h, r) {
   c.beginPath();
-  c.moveTo(x + cut, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h - cut); c.lineTo(x + w - cut, y + h);
-  c.lineTo(x, y + h); c.lineTo(x, y + cut); c.closePath();
+  c.roundRect(x + .5, y + .5, w - 1, h - 1, r);
 }
 function tileLabel(c, text, x, y, w, bright) {
   const d = devicePixelRatio;
@@ -3151,23 +3192,22 @@ function drawHero() {
     const sc = .92 + .08 * v; c.translate(x + w / 2, y + h / 2); c.scale(sc, sc);
     if (HERO.arrange && !calm && !(drag && drag.src.key === it.key)) { c.rotate(Math.sin(now / 95 + it.key.length * 1.7 + x * .01) * .011); HERO.moving = true; }
     c.translate(-x - w / 2, -y - h / 2);
-    tilePath(c, x, y, w, h, 8 * d);
-    c.fillStyle = hot ? inkA(.055) : inkA(.03); c.fill();
-    const glow = off ? null : avgColor(itemCols(it));
-    if (glow) {   // the device's light on the wall behind it
-      const r = Math.max(w, h) * .75, g = c.createRadialGradient(x + w / 2, y + h * .5, 0, x + w / 2, y + h * .5, r), n = glow.slice(4, -1);
-      g.addColorStop(0, `rgba(${n},${hot ? .34 : .24})`); g.addColorStop(1, `rgba(${n},0)`);
-      c.fillStyle = g; c.fill();
-    }
-    c.strokeStyle = to && to.key === it.key ? inkA(.6) : hot ? inkA(.28) : 'transparent'; c.lineWidth = d;
+    tilePath(c, x, y, w, h, 14 * d);
+    c.fillStyle = THEME.panel; c.fill(); c.fillStyle = hot ? inkA(.03) : inkA(.01); c.fill();
+    // the device's own colour rises from the tile's foot
+    const own = off ? null : avgColor(itemCols(it)), tint = own && (a => { const g = c.createLinearGradient(0, y + h * .5, 0, y + h);
+      g.addColorStop(0, colA(own, 0)); g.addColorStop(1, colA(own, a)); return g; });
+    if (tint) { c.fillStyle = tint(.17); c.fill(); }
+    c.strokeStyle = to && to.key === it.key ? inkA(.6) : hot ? inkA(.22) : tileEdge(c, y, h); c.lineWidth = d;
     c.setLineDash(to && to.key === it.key ? [5 * d, 4 * d] : []); c.stroke(); c.setLineDash([]);
-    c.save(); tilePath(c, x, y, w, h, 8 * d); c.clip();   // a device never draws outside its tile
+    if (tint) { c.strokeStyle = tint(.75); c.stroke(); }
+    c.save(); tilePath(c, x, y, w, h, 14 * d); c.clip();   // a device never draws outside its tile
     if (off) c.globalAlpha *= .45;
     try { it.draw(c, x + 8 * d, y + 22 * d, w - 16 * d, h - 50 * d); } catch (e) { console.warn('preview', it.key, e); }
     c.restore();
     // given back to its own lighting: what it shows is not haku's, said on the tile
     if (off || (it.k === 'ram' ? S.ram_own : it.k === 'gpu' ? S.msi_own : ext ? ext.own : 0)) {
-      c.font = `${10.5 * d}px ${WIDE}`; c.textAlign = 'center'; c.fillStyle = off && !setup ? THEME.warn : THEME.mid;
+      c.font = `${10.5 * d}px ${WIDE}`; c.textAlign = 'center'; c.fillStyle = THEME.mid;
       let s = t(setup ? 'hero.setup' : off ? 'hero.offline' : 'hero.own');
       while (s.length > 1 && c.measureText(s).width > w - 16 * d) s = s.slice(0, -2) + '…';
       c.fillText(s, x + w / 2, y + h - 28 * d);
@@ -3444,14 +3484,12 @@ function heroPowerButton(c, h) {
   h.pw = { x, y, r, on: p.on };
   const hot = HERO.hoverPw === h.key, show = hot ? 1 : HERO.hover === h.key ? .85 : p.on ? .28 : .7;
   c.save(); c.globalAlpha = show;
-  // a diamond badge with the faceted power glyph, like the menu icons
-  const R = r * 1.2, q = r * 0.5;
-  c.beginPath(); c.moveTo(x, y - R); c.lineTo(x + R, y); c.lineTo(x, y + R); c.lineTo(x - R, y); c.closePath();
-  c.fillStyle = hot ? 'rgba(255,255,255,.14)' : 'rgba(10,10,10,.75)'; c.fill();
-  c.strokeStyle = p.on ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.18)'; c.lineWidth = d; c.stroke();
-  c.strokeStyle = p.on ? '#e8e8e8' : '#6a6a6a'; c.lineWidth = 1.4 * d; c.lineCap = 'square'; c.lineJoin = 'miter';
-  c.beginPath(); c.moveTo(x - q * .55, y - q * .75); c.lineTo(x - q, y - q * .1); c.lineTo(x - q * .55, y + q * .7);
-  c.lineTo(x + q * .55, y + q * .7); c.lineTo(x + q, y - q * .1); c.lineTo(x + q * .55, y - q * .75); c.stroke();
+  const q = r * 0.5;
+  c.beginPath(); c.arc(x, y, r, 0, 7);
+  c.fillStyle = inkA(hot ? .14 : .05); c.fill();
+  c.strokeStyle = inkA(p.on ? .4 : .18); c.lineWidth = d; c.stroke();
+  c.strokeStyle = p.on ? THEME.hi : THEME.mid; c.lineWidth = 1.4 * d; c.lineCap = 'square'; c.lineJoin = 'miter';
+  c.beginPath(); c.arc(x, y, q * .95, -Math.PI * .28, Math.PI * 1.28); c.stroke();
   c.beginPath(); c.moveTo(x, y - q * 1.15); c.lineTo(x, y - q * .1); c.stroke();
   c.restore();
 }
@@ -3685,7 +3723,7 @@ function drawAll() {
 }
 
 // the core sends 20 frames a second only while something here draws them: Home's picture, the catalogue's tiles, a
-// device sheet's live view (drawAll); else one in 400 ms, all the background glow takes (ambient). Status, errors and
+// device sheet's live view (drawAll); else one in 400 ms. Status, errors and
 // temperatures come apart, on their own timer.
 const LIVE_SHEETS = ['ram', 'gpu', 'nano', 'ext', 'bulb'];
 let frameLive = null;
@@ -3704,7 +3742,7 @@ function onFrame(l) {
     else if (d >= 100) (F.ext[d - 100] = F.ext[d - 100] || [])[i] = col;
   }
   if (TRY.on && (tab !== 'home' || document.body.classList.contains('idle'))) { TRY.on = null; updateHome(); }   // the page was left under the pointer
-  if (TRY.on || TRY.raf) TRY.real = F; else { setFrame(F); drawAll(); ambient(); }
+  if (TRY.on || TRY.raf) TRY.real = F; else { setFrame(F); drawAll(); }
 }
 const setFrame = f => { F = f; };
 // the live colours of one tile
@@ -3751,7 +3789,7 @@ function tryFrame(now) {
   if (more && now - TRY.last < 33) return;
   TRY.last = now;
   F = more || TRY.on ? tryBlend(F, TRY.on ? tryTarget(TRY.on, calm ? 3 : (now - ANIM.t0) / 1000) : TRY.real, calm ? 1 : .2) : TRY.real;
-  drawAll(); ambient();
+  drawAll();
 }
 function tryOn(b) {   // a tile of the row, or null: back to the real light
   clearTimeout(TRY.wait);
@@ -3760,53 +3798,8 @@ function tryOn(b) {   // a tile of the row, or null: back to the real light
   if (!TRY.on && !TRY.raf) TRY.real = F;
   TRY.on = sp && Object.assign(sp, { name: b.querySelector('b').textContent });
   TRY.end = performance.now() + 700;
-  updateHome();
+  updateHome(); previewWake();
   if (!TRY.raf) tryFrame(performance.now());
-}
-
-// Background light: one colour per device group, brightness-weighted, with a little extra saturation so a
-// rainbow does not average to grey. Groups without devices borrow the overall colour, a bit weaker.
-const AMB = { t: 0, last: [] };
-function groupColor(list) {
-  let r = 0, g = 0, b = 0, w = 0;
-  for (const c of list) {
-    if (!c) continue;
-    const n = parseInt(c.slice(1), 16), R = n >> 16, G = (n >> 8) & 255, B = n & 255, l = Math.max(R, G, B);
-    if (l < 10) continue;
-    r += R * l; g += G * l; b += B * l; w += l;
-  }
-  if (!w) return null;
-  r /= w; g /= w; b /= w;
-  const m = Math.max(r, g, b), avg = (r + g + b) / 3;
-  const sat = x => Math.max(0, Math.min(255, (avg + (x - avg) * 1.6) * 255 / m));
-  return [sat(r), sat(g), sat(b), Math.min(1, m / 255 * 1.3)];
-}
-function ambient() {
-  const now = performance.now();
-  if (now - AMB.t < (document.body.classList.contains('idle') ? 2000 : 400)) return;
-  AMB.t = now;
-  const groups = [[...F.ram[0], ...F.ram[1]], [...F.gpu, F.board], Object.values(F.nano).flat(), [...F.bulbs, ...Object.values(F.ext).flat()]];
-  const all = groupColor(groups.flat());
-  const el = $('#ambient');
-  // the light's own colour tints the controls that are on (toggles, slider fills)
-  const live = all ? `rgb(${all[0] | 0}, ${all[1] | 0}, ${all[2] | 0})` : '';
-  if (AMB.live !== live) { AMB.live = live; live ? document.documentElement.style.setProperty('--live', live) : document.documentElement.style.removeProperty('--live'); }
-  groups.forEach((g, i) => {
-    let c = groupColor(g), a = 0;
-    if (c) a = .08 + .16 * c[3];
-    else if (all) { c = all; a = .05 + .07 * all[3]; }
-    const v = c ? `rgba(${c[0] | 0}, ${c[1] | 0}, ${c[2] | 0}, ${a.toFixed(2)})` : 'rgba(0, 0, 0, 0)';
-    if (AMB.last[i] !== v) { AMB.last[i] = v; el.style.setProperty('--amb' + i, v); }
-  });
-}
-
-// a ring of the effect's colours running out behind the cards from what was clicked (style.css, .ambient u)
-function lightWave(id) {
-  if (stillMotion() || document.hidden) return;
-  const p = effPal(id).length ? effPal(id) : DEFAULT_PAL, r = (document.activeElement || document.body).getBoundingClientRect(), u = document.createElement('u');
-  u.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;--w0:${p[p.length >> 1]};--w1:${p[p.length - 1]}`;
-  $('#ambient').append(u);
-  u.animate({ transform: ['scale(.08)', 'scale(2)'], opacity: [0, .8, .5, 0] }, { duration: 1100, easing: 'cubic-bezier(.2, .6, .3, 1)' }).onfinish = () => u.remove();
 }
 
 // ------------------------------------------------------------------ PC / Nanoleaf / bulbs / settings
@@ -4235,8 +4228,9 @@ function buildCatalog(fresh) {
   catSelect($('#cat-type'), 'type', items.map(x => x.type), fixName);
   catSelect($('#cat-state'), 'state', CAT_STATES.filter(v => items.some(x => x.state === v)), v => t('cat.st.' + v));
   $$('#cat-where button').forEach(b => { b.classList.toggle('on', b.dataset.v === CAT.where); b.setAttribute('aria-pressed', b.dataset.v === CAT.where); });
-  $$('#cat-view button').forEach(b => { b.classList.toggle('on', b.dataset.v === CAT.view); b.setAttribute('aria-pressed', b.dataset.v === CAT.view); });
-  const list = CAT.view === 'list', q = CAT.q.trim().toLowerCase();
+  const view = CAT.view === 'cards' ? 'cards' : 'list';
+  $$('#cat-view button').forEach(b => { b.classList.toggle('on', b.dataset.v === view); b.setAttribute('aria-pressed', b.dataset.v === view); });
+  const list = view === 'list', q = CAT.q.trim().toLowerCase();
   CATV = items.filter(x => (!CAT.where || x.where === CAT.where) && (!CAT.brand || x.brand === CAT.brand) && (!CAT.type || x.type === CAT.type) &&
     (!CAT.state || x.state === CAT.state) && (!q || `${x.name} ${x.brand} ${x.model} ${x.host || ''}`.toLowerCase().includes(q)));
   $('#cat-none').classList.toggle('hidden', items.length > 0);
@@ -5293,8 +5287,10 @@ function updatePro() {
   // the plans by their price per month, and what the longer ones save against single months; each opens its own checkout
   // nothing to buy over a key that never runs out: paid once, or a gift without an end date
   $('#pro-plans').classList.toggle('hidden', P.state === 'key' && (!!P.life || (P.kind === 'gift' && !P.until)));
+  // the price is big, what it is for is small under it
+  const price = s => { const m = /^(\$[\d.]+|[\d,]+\s\$)\s+(.+)$/.exec(s); return m ? `<em>${m[1]}</em> <small>${m[2]}</small>` : `<small>${s}</small>`; };
   $('#pro-plans').innerHTML = [['m', 0], ['h', 25], ['y', 37], ['l', 0]].map(([k, save]) =>
-    `<li><b>${t('pro.plan.' + k)}</b><span>${t('pro.plan.' + k + '.p')}</span>${save ? `<span class="pro-badge on">${t('pro.save', save)}</span>` : ''}<button class="btn small" data-plan="${k}"><span>${t('pro.plan.get')}</span></button></li>`).join('');
+    `<li><b>${t('pro.plan.' + k)}</b><span>${price(t('pro.plan.' + k + '.p'))}</span>${save ? `<span class="pro-badge on">${t('pro.save', save)}</span>` : ''}<button class="btn small" data-plan="${k}"><span>${t('pro.plan.get')}</span></button></li>`).join('');
   const inp = $('#pro-key');
   // the e-mail a purchase was paid with (a code is mailed to it), then that code; or a gift / old key
   inp.placeholder = P.step ? t('pro.code.ph', P.mail) : P.kind === 'acct' ? t('pro.acct.have') : P.key ? t('pro.key.have', P.key) : t('pro.key.ph');
@@ -5962,10 +5958,11 @@ function homeCool() {
 function homeRail() {
   const fav = favs(), L = [...fxCards().filter(e => fav.includes(e.id)).map(e => ['id', e.id, fxName(e.id)]), ...presets().map(P => ['preset', P.id, P.name]),
     ...BUILTIN.map(B => ['builtin', B.id, t('bp.' + B.id)]), ...fxCards().filter(e => !fav.includes(e.id) && !FX_NEEDS[e.id] && e.id !== 'custom').map(e => ['id', e.id, fxName(e.id)])];
-  const html = L.map(([k, v, n]) => `<button class="fx" type="button" data-${k}="${esc(v)}"><b>${esc(n)}</b><canvas></canvas></button>`).join(''), R = $('#home-rail');
-  if (R.dataset.html === html) return;
-  R.dataset.html = html; R.innerHTML = html; markEffect(); previewWake();
-  const on = R.querySelector('.on'); if (on) R.scrollLeft = on.offsetLeft - R.clientWidth / 2 + on.offsetWidth / 2;
+  const html = L.map(([k, v, n]) => `<button class="fx" type="button" data-${k}="${esc(v)}"><b>${esc(n)}</b></button>`).join(''), R = $('#home-rail');
+  if (R.dataset.html !== html) { R.dataset.html = html; R.innerHTML = html; R.dataset.at = ''; markEffect(); previewWake(); }
+  // the one that is on comes into sight, once each time it changes and never under the pointer
+  const on = R.querySelector('.on');
+  if (on && R.clientWidth && R.dataset.at !== on.textContent && !R.matches(':hover')) { R.dataset.at = on.textContent; R.scrollLeft = on.offsetLeft - R.clientWidth / 2 + on.offsetWidth / 2; }
 }
 {
   const R = $('#home-rail'), tile = e => e.target.closest('.fx');
@@ -6796,7 +6793,7 @@ if (wv) wv.addEventListener('message', e => {
 });
 
 $('#bright').addEventListener('input', e => { undoPush('', 'br', S.brightness); $('#bright-val').textContent = e.target.value + '%'; send({ cmd: 'brightness', v: +e.target.value }); });
-$('#power').addEventListener('click', () => { if ($('#power').classList.contains('off')) lightWave(S.effect); send({ cmd: 'power' }); });
+$('#power').addEventListener('click', () => { send({ cmd: 'power' }); });
 // off in N minutes (the core keeps the time; the last minute fades out)
 function updateOffTimer() {
   const s = S.off_in || 0, sel = $('#off-sel');

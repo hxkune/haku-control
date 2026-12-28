@@ -306,7 +306,7 @@ const STR = {
     'bulbs.none': 'No bulbs', 'bulbs.none.text': 'Sign in with your AiDot account once: Devices, Add, Sign-ins and pairing.',
     'bulbs.status': '{0} of {1} online', 'bulbs.notset': 'Not set up', 'bulb': 'Bulb {0}', 'bulb.offline': 'offline',
 
-    'motion': 'Animations', 'motion.note': 'Light in the background, the logo and transitions. As in Windows follows its animation effects setting',
+    'motion': 'Animations', 'motion.note': 'The logo and transitions. As in Windows follows its animation effects setting',
     'motion.sys': 'As in Windows', 'motion.on': 'On', 'motion.off': 'Off',
     'mood.ph': 'Describe a mood: “sunset on the beach”, “cyberpunk rain”, “cosy evening with a book”…',
     'mood.open': 'Colours from a description', 'mood.open.s': 'describe it in words, a local AI picks the palette',
@@ -1165,7 +1165,7 @@ const STR = {
     'bulbs.none': 'Лампочек нет', 'bulbs.none.text': 'Один раз войдите в аккаунт AiDot: «Устройства», «Добавить», «Аккаунты и подключение».',
     'bulbs.status': 'В сети {0} из {1}', 'bulbs.notset': 'Не настроены', 'bulb': 'Лампочка {0}', 'bulb.offline': 'не в сети',
 
-    'motion': 'Анимации', 'motion.note': 'Свет на фоне, логотип и переходы. «Как в системе» следует настройке эффектов анимации Windows',
+    'motion': 'Анимации', 'motion.note': 'Логотип и переходы. «Как в системе» следует настройке эффектов анимации Windows',
     'motion.sys': 'Как в системе', 'motion.on': 'Включены', 'motion.off': 'Выключены',
     'ai': 'Цвета по описанию', 'ai.go': 'Скачать и настроить', 'ai.retry': 'Попробовать снова',
     'ai.none': 'Опишите настроение на вкладке «Подсветка», и локальная ИИ-модель подберёт цвета. Нужна Ollama (бесплатно, работает на этом ПК, ничего никуда не отправляется) и модель: около 1 ГБ на Ollama и 3,3 ГБ на модель. Одна кнопка ставит и то и другое.',
@@ -2300,7 +2300,7 @@ const STR = {
     'bulb': 'Ampoule {0}',
     'bulb.offline': 'hors ligne',
     'motion': 'Animations',
-    'motion.note': 'Lumière en arrière-plan, logo et transitions. Comme Windows suit son réglage des effets d’animation',
+    'motion.note': 'Logo et transitions. Comme Windows suit son réglage des effets d’animation',
     'motion.sys': 'Comme Windows', 'motion.on': 'Activées', 'motion.off': 'Désactivées',
     'mood.ph': 'Décrivez une ambiance : « coucher de soleil sur la plage », « pluie cyberpunk », « soirée cosy avec un livre »…',
     'mood.open': 'Couleurs d’après une description', 'mood.open.s': 'décrivez-la, une IA locale choisit la palette',

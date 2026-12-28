@@ -350,8 +350,8 @@
     await reset();
     const bg = () => getComputedStyle(document.body).backgroundColor, th = () => document.documentElement.dataset.theme;
     S.theme = 'light'; await changed(); ok(th() === 'light' && bg() === 'rgb(255, 255, 255)', 'light ' + bg());
-    S.theme = 'grey'; await changed(); ok(th() === 'grey' && bg() === 'rgb(48, 49, 55)', 'grey ' + bg());
-    S.theme = 'dark'; await changed(); ok(th() === undefined && bg() === 'rgb(18, 18, 18)', 'dark ' + bg());
+    S.theme = 'grey'; await changed(); ok(th() === 'grey' && bg() === 'rgb(53, 53, 53)', 'grey ' + bg());
+    S.theme = 'dark'; await changed(); ok(th() === undefined && bg() === 'rgb(21, 21, 21)', 'dark ' + bg());
     S.theme = 'verity'; await changed(); ok(th() === undefined, 'a theme that is gone was used');
   });
 
