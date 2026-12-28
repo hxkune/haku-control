@@ -3,6 +3,22 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.115',
+    en: ['New switches: slanted, with some depth, in the colour of your effect and with a soft breathing glow. Pages and the menu change more smoothly.',
+      'Effect pictures move all the time the window is in sight, not only under the pointer. Minimised or fully covered, haku stops them.',
+      'Wallpapers (Pro): search by words and filters on each tab: category, size and order for wallhaven.cc, genre and type for your Wallpaper Engine ones.',
+      'Lian Li Wireless fans: when the receiver leaves some fans out of a report for a moment, the speed is still sent to all of them.',
+      'OpenRGB: haku waits until a slow device has shown a frame before sending the next, so its lights should no longer fall behind.'],
+    ru: ['Новые переключатели: наклонные, с лёгким объёмом, в цвет эффекта и с мягким пульсирующим свечением. Страницы и меню сменяются плавнее.',
+      'Картинки эффектов движутся всё время, пока окно на виду, а не только под курсором. Если окно свёрнуто или полностью закрыто другими, haku их останавливает.',
+      'Обои (Pro): на каждой вкладке есть поиск по словам и фильтры: категория, размер и порядок для wallhaven.cc, жанр и тип для ваших обоев из Wallpaper Engine.',
+      'Вентиляторы Lian Li Wireless: если приёмник на мгновение не назвал часть вентиляторов, скорость всё равно отправляется всем.',
+      'OpenRGB: haku ждёт, пока медленное устройство покажет кадр, и только потом шлёт следующий, поэтому подсветка больше не должна отставать.'],
+    fr: ['Nouveaux interrupteurs : inclinés, avec un peu de relief, à la couleur de votre effet et avec une douce lueur qui respire. Les pages et le menu changent plus en douceur.',
+      'Les images des effets bougent tant que la fenêtre est visible, et plus seulement sous le pointeur. Réduite ou entièrement couverte, haku les arrête.',
+      'Fonds d’écran (Pro) : recherche par mots et filtres dans chaque onglet : catégorie, taille et ordre pour wallhaven.cc, genre et type pour vos fonds de Wallpaper Engine.',
+      'Ventilateurs Lian Li Wireless : si le récepteur omet un instant certains ventilateurs, la vitesse est tout de même envoyée à tous.',
+      'OpenRGB : haku attend qu’un appareil lent ait affiché une image avant d’envoyer la suivante ; son éclairage ne devrait plus prendre de retard.'] },
   { v: '0.4.114',
     en: ['The window now opens without a splash: a thin line appears and haku unfolds from it, up and down, right over the desktop. It replaces the comet and is turned off in Settings → Animations.',
       'Windows no longer asks for permission each time you open haku: only when it is installed or updated.',
