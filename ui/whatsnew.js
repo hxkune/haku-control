@@ -3,6 +3,19 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.114',
+    en: ['The window now opens without a splash: a thin line appears and haku unfolds from it, up and down, right over the desktop. It replaces the comet and is turned off in Settings → Animations.',
+      'Windows no longer asks for permission each time you open haku: only when it is installed or updated.',
+      'Wallpapers (Pro) are in three tabs: wallhaven.cc, Wallpaper Engine and this PC. haku picks the ones you have in Wallpaper Engine by the colours of the lights and sets them with a click while it is running.',
+      'The menu is smoother: the dot is gone, the highlight slides to the page you open, and pages change without a blink.'],
+    ru: ['Окно теперь открывается без заставки: появляется тонкая линия, и haku раскрывается из неё вверх и вниз прямо поверх рабочего стола. Это вместо кометы; отключается в «Настройки → Анимации».',
+      'Windows больше не спрашивает разрешение при каждом открытии haku: только при установке и обновлении.',
+      'Обои (Pro) разложены по трём вкладкам: wallhaven.cc, Wallpaper Engine и этот ПК. haku подбирает ваши обои из Wallpaper Engine по цветам подсветки и ставит их по клику, если он запущен.',
+      'Меню стало плавнее: точки больше нет, подсветка пункта переезжает к открытой странице, а страницы сменяются без моргания.'],
+    fr: ['La fenêtre s’ouvre désormais sans écran d’accueil : une fine ligne apparaît et haku se déplie vers le haut et le bas, directement sur le bureau. Cela remplace la comète et se désactive dans Réglages → Animations.',
+      'Windows ne demande plus l’autorisation à chaque ouverture de haku : seulement à l’installation et aux mises à jour.',
+      'Les fonds d’écran (Pro) sont en trois onglets : wallhaven.cc, Wallpaper Engine et ce PC. haku choisit parmi vos fonds de Wallpaper Engine selon les couleurs de l’éclairage et les applique d’un clic lorsqu’il est lancé.',
+      'Le menu est plus fluide : le point a disparu, le repère glisse vers la page ouverte, et les pages changent sans clignoter.'] },
   { v: '0.4.113',
     en: ['A new opening animation, a second and a half long: a comet in your effect’s colours lights up the logo, and a wave of light opens the window. Any key or click skips it; it is turned off in Settings → Animations.',
       'Easier on the eyes: switches are softly tinted instead of solid blocks, the coloured glow behind the page is weaker, outlines are quieter, and “offline” is amber everywhere.',
