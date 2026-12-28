@@ -243,6 +243,7 @@ static const char *pick_file(const std::string &req, bool pictures) {
 static void on_message(const std::string &js) {
     std::string cmd = field(js, "cmd");
     if (cmd == "hello") { page_ready = true; send_state(); post_focus(GetForegroundWindow() == wnd); post_go(); }
+    else if (cmd == "shown") unfold_page();
     else if (cmd == "get") send_state();
     else if (cmd == "frames") { bool was = live_view; live_view = field(js, "live") == "1"; if (live_view && !was && !IsIconic(wnd)) post_frame(); }   // the picture at once, not at the next tick
     else if (cmd == "effect") { std::string id = field(js, "id"); app_fx_recent(id.c_str()); app_set_effect(effect_index(id.c_str())); post_status(); }
@@ -393,7 +394,7 @@ static void on_message(const std::string &js) {
     else if (cmd == "cf_end") { conflicts_end(field(js, "id").c_str()); post_status(); }
     else if (cmd == "ai_setup") { ollama_setup(); post_status(); }
     // wallpapers: not in remote_allowed, this PC's desktop and folders
-    else if (cmd == "wall_find" || cmd == "wall_more") { wall_find(cmd == "wall_more"); post_status(); }
+    else if (cmd == "wall_find" || cmd == "wall_more") { wall_find(field(js, "src").c_str(), cmd == "wall_more"); post_status(); }
     else if (cmd == "wall_set") { wall_set(atoi(field(js, "k").c_str())); post_status(); }
     else if (cmd == "wall_restore") { wall_restore(); post_status(); }
     else if (cmd == "wall_dir") { wall_pick_dir(wnd); post_status(); }
@@ -573,10 +574,7 @@ static void create_webview(void) {
                         }).Get(), &tok);
 
                     fit();
-                    // the logo intro (ui/intro.js) plays the first time the window opens after haku starts, not from the tray again
-                    static bool intro_done;
-                    web->Navigate(intro_done ? L"https://haku-control.ui/index.html" : L"https://haku-control.ui/index.html#intro");
-                    intro_done = true;
+                    web->Navigate(L"https://haku-control.ui/index.html");
                     return S_OK;
                 }).Get());
         }).Get());
@@ -717,6 +715,7 @@ extern "C" void ui_open(HINSTANCE inst) {
     title_bar(cfg_get("general", "theme", "dark"));
     SendMessageW(wnd, WM_SETICON, ICON_SMALL, (LPARAM)app_icon(0));
     SendMessageW(wnd, WM_SETICON, ICON_BIG, (LPARAM)app_icon(1));
+    unfold_begin(wnd);
     ShowWindow(wnd, SW_SHOW);
     bring_to_front();
     create_webview();

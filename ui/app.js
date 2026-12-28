@@ -155,7 +155,7 @@ function applyMotion() {
   document.body.classList.toggle('calm', calm);
 }
 RM.addEventListener('change', applyMotion);
-applyMotion();   // before the first state, so the intro already knows
+applyMotion();
 
 // the effect previews follow the window: paused while it is hidden or in the background, started again on return
 function decorWake() {
@@ -331,12 +331,13 @@ $('#aidot-form').addEventListener('submit', e => {
   updateAccounts();
 });
 
-// the nav's one moving dot (style.css draws it from --ny/--nh): a new page retargets it, nothing queues
+// the nav's one plate (style.css draws it from --ny/--nh): a new page retargets it, nothing queues
 function navMark() {
   const b = $('#nav button.active'), n = $('#nav');
-  n.style.setProperty('--ny', (b ? b.offsetTop : 0) + 'px'); n.style.setProperty('--nh', (b ? b.offsetHeight : 0) + 'px');
+  if (b) n.style.setProperty('--ny', b.offsetTop + 'px');   // Help is no nav page: the plate goes, and comes back from where it was
+  n.style.setProperty('--nh', (b ? b.offsetHeight : 0) + 'px');
 }
-addEventListener('resize', navMark);
+{ const o = new ResizeObserver(navMark); o.observe($('#nav')); $$('#nav button').forEach(b => o.observe(b)); }   // the window's size, a button that came or went
 // where a page's blocks come in from (style.css, tab-in): -1, 0 or 1 across and down
 function enterFrom(x, y) { const m = $('main').style; m.setProperty('--inx', x); m.setProperty('--iny', y); }
 function pageTitle() {
@@ -5692,28 +5693,32 @@ $('#ai-setup').addEventListener('click', aiSetup);
 $('#mood-setup').addEventListener('click', aiSetup);
 $('#ai-demand').addEventListener('change', e => send({ cmd: 'ai_on_demand', v: e.target.checked ? '1' : '0' }));
 
-// ---- wallpapers to match the lights (haku Pro): pictures from this PC and wallhaven.cc picked by the palette showing
+// ---- wallpapers to match the lights (haku Pro), picked by the palette showing: a tab each for wallhaven.cc, Wallpaper Engine and this PC
+let WALL_TAB = null; try { WALL_TAB = localStorage.getItem('wallTab'); } catch (e) { }
 function updateWalls() {
   const W = S.walls, card = $('#walls-card');
   card.classList.toggle('hidden', !W); $('#walls-nav').classList.toggle('hidden', !W);   // (the open build has none)
   if (!W) { if (tab === 'walls' && S.walls === null) showTab('home'); return; }
-  const locked = !W.pro, busy = !!W.busy, items = W.items || [];
+  const src = WALL_TAB === 'pc' || WALL_TAB === 'we' && W.engine ? WALL_TAB : 'wh';
+  $$('#walls-tabs button').forEach(b => { const on = b.dataset.v === src; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); if (b.dataset.v === 'we') b.classList.toggle('hidden', !W.engine); });
+  // k is the core's own number of a picture; what a search or a click came to is told on its own tab ('' the old one put back: on any)
+  const locked = !W.pro, busy = !!W.busy, items = (W.items || []).map((it, k) => ({ ...it, k })).filter(it => it.src === src), mine = !W.src || W.src === src;
   $('#walls-badge').textContent = 'Pro'; $('#walls-badge').classList.toggle('on', !locked);
   const s = $('#walls-status');
-  s.textContent = locked ? t('ha.pro') : busy ? t(W.busy === 2 ? 'walls.setting' : 'walls.looking') :
-    W.err ? t('walls.err.' + W.err + (W.err === 'offline' && !items.length ? '.0' : '')) : items.length ? t('walls.pick') : t('walls.idle');
-  s.classList.toggle('bad', !locked && !busy && !!W.err && W.err !== 'none');
-  $('#walls-bar').classList.toggle('hidden', !busy);
+  s.textContent = locked ? t('ha.pro') : busy && mine ? t(W.busy === 2 ? 'walls.setting' : 'walls.looking') :
+    W.err && mine ? t('walls.err.' + W.err) : items.length ? t('walls.pick') : t('walls.idle');
+  s.classList.toggle('bad', !locked && !busy && mine && !!W.err && W.err !== 'none');
+  $('#walls-bar').classList.toggle('hidden', !busy || !mine);
   // the thumbnails: rebuilt only when the core shows a new set (seq), so a click is never lost to a refresh
-  const g = $('#walls-grid'), key = locked ? '' : W.seq + ':' + items.length;
+  const g = $('#walls-grid'), key = locked ? '' : src + W.seq + ':' + items.length;
   if (g.dataset.key !== key) {
     g.dataset.key = key; g.textContent = '';
-    if (!locked) items.forEach((it, k) => {
+    if (!locked) items.forEach(it => {
       const b = document.createElement('button'), img = document.createElement('img'), l = document.createElement('span');
-      b.type = 'button'; b.className = 'wall'; b.dataset.k = k; b.title = it.name;
+      b.type = 'button'; b.className = 'wall'; b.dataset.k = it.k; b.title = it.name;
       img.src = it.thumb; img.alt = ''; img.loading = 'lazy';
-      l.textContent = (it.src === 'wh' ? 'wallhaven' : t('walls.pc')) + ' · ' + it.w + '×' + it.h;
-      b.setAttribute('aria-label', t('walls.set', it.name) + ', ' + l.textContent);
+      l.textContent = src === 'we' ? it.name : it.w + '×' + it.h;   // (a preview does not say its wallpaper's size)
+      b.setAttribute('aria-label', t('walls.set', it.name) + (src === 'we' ? '' : ', ' + l.textContent));
       b.append(img, l); g.append(b);
     });
   }
@@ -5723,18 +5728,20 @@ function updateWalls() {
   const f = $('#walls-find'); f.classList.toggle('hidden', locked); f.disabled = busy;
   const m = $('#walls-more'); m.classList.toggle('hidden', locked || !items.length); m.disabled = busy;
   const r = $('#walls-restore'); r.classList.toggle('hidden', !W.saved); r.disabled = busy;
-  const w = $('#walls-web'); w.checked = cv('wall', 'web', String(W.web)) === '1'; w.disabled = locked;
+  $('#walls-note').textContent = src === 'pc' ? '' : t(src === 'we' ? 'walls.engine.note' : 'walls.web.note');
+  $('#walls-dir-row').classList.toggle('hidden', src !== 'pc');
   $('#walls-dir').textContent = W.dir || t('walls.dir.none');
   $('#walls-dir-pick').disabled = locked;
   $('#walls-dir-clear').classList.toggle('hidden', locked || !W.dir);
 }
 // busy shown at once: the core's answer comes with the next state
-const wallCmd = (cmd, x) => { S.walls = { ...S.walls, busy: /find|more/.test(cmd) ? 1 : 2, err: '', setting: cmd === 'wall_set' ? x.k : -1 }; updateWalls(); send({ cmd, ...x }); };
-$('#walls-find').addEventListener('click', () => wallCmd('wall_find', {}));
-$('#walls-more').addEventListener('click', () => wallCmd('wall_more', {}));
+const wallCmd = (cmd, x) => { S.walls = { ...S.walls, busy: /find|more/.test(cmd) ? 1 : 2, err: '', src: x.src || '', setting: cmd === 'wall_set' ? x.k : -1 }; updateWalls(); send({ cmd, ...x }); };
+const wallSrc = () => $('#walls-tabs .on').dataset.v;
+$('#walls-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; WALL_TAB = b.dataset.v; try { localStorage.setItem('wallTab', WALL_TAB); } catch (x) { } updateWalls(); });
+$('#walls-find').addEventListener('click', () => wallCmd('wall_find', { src: wallSrc() }));
+$('#walls-more').addEventListener('click', () => wallCmd('wall_more', { src: wallSrc() }));
 $('#walls-restore').addEventListener('click', () => wallCmd('wall_restore', {}));
-$('#walls-grid').addEventListener('click', e => { const b = e.target.closest('.wall'); if (b && !b.disabled) wallCmd('wall_set', { k: +b.dataset.k }); });
-$('#walls-web').addEventListener('change', e => { setCfg('wall', 'web', e.target.checked ? '1' : '0'); updateWalls(); });
+$('#walls-grid').addEventListener('click', e => { const b = e.target.closest('.wall'); if (b && !b.disabled) wallCmd('wall_set', { k: +b.dataset.k, src: wallSrc() }); });
 $('#walls-dir-pick').addEventListener('click', () => send({ cmd: 'wall_dir' }));
 $('#walls-dir-clear').addEventListener('click', () => send({ cmd: 'wall_dir_clear' }));
 $('#mood-form').addEventListener('submit', e => { e.preventDefault(); askMood(false); });
@@ -6702,6 +6709,7 @@ function applyStatus(m) {
   cmpWake();
 }
 
+let shownSent = 0;
 if (wv) wv.addEventListener('message', e => {
   const m = e.data;
   if (m.type === 'frame') onFrame(m.l);
@@ -6735,6 +6743,7 @@ if (wv) wv.addEventListener('message', e => {
     sizeCanvases();
     if (!wzShown && cv('general', 'welcome', '0') === '1') wizard(true);
     whatsNewCheck();
+    if (!shownSent) { shownSent = 1; requestAnimationFrame(() => requestAnimationFrame(() => send({ cmd: 'shown' }))); }   // drawn once: the window may unfold (unfold.cpp)
   }
 });
 

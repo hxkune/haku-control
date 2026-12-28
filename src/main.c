@@ -7,6 +7,7 @@
 #include "xfade.h"
 #include "testlight.h"
 #include "safetmp.h"
+#include "openapp.h"
 #include <shellapi.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -2007,8 +2008,17 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *e) {
 static void on_abort(int sig) { (void)sig; if (!InterlockedExchange(&crashing, 1)) { logf_("crash: abort"); fans_crash(); link_crash(); } }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
-    (void)prev; (void)cmd; (void)show;
+    (void)prev; (void)show;
     app_inst = inst;
+#ifndef HAKU_DEV
+    // started without admin rights (a taskbar pin, a shortcut made by hand): the one with them is opened instead, without
+    // a prompt where possible. --settings: Windows was already asked, go on with what it gave. --task: the task gave none
+    // (not an administrator's account), and a prompt nobody asked for must not show at sign-in
+    if (!tmp_elevated() && !wcsstr(cmd, L"--settings")) {
+        wchar_t self[MAX_PATH]; GetModuleFileNameW(NULL, self, MAX_PATH);
+        return wcsstr(cmd, L"--task") || open_app(self) ? 0 : 1;
+    }
+#endif
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
     HANDLE single = CreateMutexW(NULL, TRUE, L"Local\\" APP_ID L"_single_instance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {

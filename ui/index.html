@@ -12,15 +12,8 @@
 <link rel="apple-touch-icon" href="icon-256.png">
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="style.css">
-<script>/* the first window after haku starts plays the intro (intro.js); until then it stays dark. If the intro
-  never gets going, the page shows anyway */
-  if (/^#intro/.test(location.hash)) {
-    document.documentElement.classList.add('intro');
-    setTimeout(function () { var o = document.getElementById('intro'); if (o && !o.classList.contains('run')) document.documentElement.classList.remove('intro'); }, 3000);
-  }</script>
 </head>
 <body>
-<div class="intro-ov" id="intro"></div>
 <div class="ambient" id="ambient"><i class="p0"><b></b></i><i class="p1"><b></b></i><i class="p2"><b></b></i><i class="p3"><b></b></i></div>
 
 <aside class="side">
@@ -348,6 +341,7 @@
 
   <!-- ============ WALLPAPERS (Pro): pictures in the colours of the lights, from this PC and wallhaven.cc ============ -->
   <section class="tab" id="tab-walls">
+    <div class="seg fx-tabs set-cats" id="walls-tabs" role="tablist"><button type="button" role="tab" data-v="wh">wallhaven.cc</button><button type="button" role="tab" data-v="we">Wallpaper Engine</button><button type="button" role="tab" data-v="pc" data-i18n="walls.pc">This PC</button></div>
     <div class="card pc-only hidden" id="walls-card">
       <div class="card-head"><h3 data-i18n="walls">Wallpapers to match</h3><span class="pro-badge" id="walls-badge"></span></div>
       <p class="muted" id="walls-status" aria-live="polite"></p>
@@ -358,11 +352,8 @@
         <button class="btn small hidden" id="walls-more" type="button"><span data-i18n="walls.more">Other options</span></button>
         <button class="btn small hidden" id="walls-restore" type="button"><span data-i18n="walls.restore">Put my wallpaper back</span></button>
       </div>
-      <div class="set-row">
-        <div><b data-i18n="walls.web">Also search wallhaven.cc</b><p class="muted" data-i18n="walls.web.note"></p></div>
-        <label class="switch"><input type="checkbox" id="walls-web"><span></span></label>
-      </div>
-      <div class="set-row">
+      <p class="hint" id="walls-note"></p>
+      <div class="set-row" id="walls-dir-row">
         <div><b data-i18n="walls.dir">My pictures folder</b><p class="muted" id="walls-dir"></p></div>
         <div class="btn-row"><button class="btn small" id="walls-dir-pick" type="button"><span data-i18n="walls.dir.pick">Choose</span></button>
           <button class="btn small hidden" id="walls-dir-clear" type="button"><span data-i18n="walls.dir.clear">Clear</span></button></div>
@@ -1215,7 +1206,6 @@
 <script src="rules.js"></script>
 <script src="integr.js"></script>
 <script src="app.js"></script>
-<script src="intro.js"></script>
 <script>if (location.search === "?mock&test") document.write('<script src="mock.test.js"><\/script>');</script>
 </body>
 </html>

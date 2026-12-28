@@ -6,8 +6,8 @@ rem                   admin rights and never touches the motherboard / memory, s
 rem Run from a plain cmd; the VS environment is found with vswhere.
 setlocal
 cd /d "%~dp0"
-set "OUT=bin" & set "OBJ=obj" & set "DEFS=" & set "UAC=requireAdministrator"
-if /i "%~1"=="dev" set "OUT=bin-dev" & set "OBJ=obj-dev" & set "DEFS=/DHAKU_DEV" & set "UAC=asInvoker"
+set "OUT=bin" & set "OBJ=obj" & set "DEFS="
+if /i "%~1"=="dev" set "OUT=bin-dev" & set "OBJ=obj-dev" & set "DEFS=/DHAKU_DEV"
 rem release builds from CI know their GitHub repo ("owner/name") and check it for new versions
 if defined HAKU_REPO if not defined DEFS set "DEFS=/DHAKU_REPO=\"%HAKU_REPO%\""
 if defined VCINSTALLDIR goto have_vs
@@ -37,9 +37,9 @@ rc /nologo /c65001 /fo %OBJ%\haku-control.res res\haku-control.rc || exit /b 1
 cl /nologo /utf-8 /O2 /GS /W3 /MT /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE %DEFS% %PRO_DEF% /std:c++17 /EHsc /Fo%OBJ%\ ^
    src\main.c src\config.c src\profile.c src\effects.c src\dev_msi.c src\dev_ene.c src\sensors.c src\net.c ^
    src\netutil.c src\devices.c src\drv_openrgb.c src\drv_nlusb.c src\drv_wooting.c src\drv_hyperx.c src\drv_razer.c src\drv_steelseries.c src\drv_logitech.c src\drv_tryx.c src\drv_corsairlcd.c src\drv_aura.c src\openrgb_app.c src\update.c src\mood.c src\ollama.c src\diag.c src\hwinfo.c src\backup.c src\fans.c src\sio.c src\cputemp.c src\lianli.c src\link.c src\conflicts.c src\discord.c src\firewall.c %PRO_SRC% ^
-   src\ui_web.cpp src\ui_tray.cpp src\audio.cpp src\screen.cpp ^
+   src\ui_web.cpp src\unfold.cpp src\ui_tray.cpp src\audio.cpp src\screen.cpp ^
    /Fe:%OUT%\haku-control.exe ^
-   /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='%UAC%' uiAccess='false'" ^
+   /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" ^
    user32.lib shell32.lib gdi32.lib setupapi.lib winusb.lib hid.lib winmm.lib comctl32.lib comdlg32.lib ws2_32.lib bcrypt.lib iphlpapi.lib winhttp.lib crypt32.lib wintrust.lib wtsapi32.lib ^
    advapi32.lib ole32.lib d3d11.lib dxgi.lib gdiplus.lib runtimeobject.lib windowscodecs.lib third_party\webview2\WebView2LoaderStatic.lib %OBJ%\haku-control.res || exit /b 1
 rem helper that switches the Windows Mobile Hotspot on (WinRT), started only when needed

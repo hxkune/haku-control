@@ -50,13 +50,16 @@ Copy-Item "$bin\ui" "$dest\ui" -Recurse -Force
 Copy-Item (Join-Path $PSScriptRoot 'stop.ps1'), (Join-Path $PSScriptRoot 'aidot-setup.ps1') $dest -Force
 
 # ---- start at logon, elevated (hardware access needs admin rights)
-$action    = New-ScheduledTaskAction -Execute "$dest\haku-control.exe" -WorkingDirectory $dest
+$action    = New-ScheduledTaskAction -Execute "$dest\haku-control.exe" -Argument '--task' -WorkingDirectory $dest
 $trigger   = New-ScheduledTaskTrigger -AtLogOn -User $User
 $trigger.Delay = 'PT5S'   # let USB devices settle after logon
 $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Highest
 $settings  = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries `
                 -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Principal $principal `
+    -Settings $settings -Description 'haku control - PC and room lighting' -Force | Out-Null
+# the same without a trigger: opening it by hand never asks for admin rights (src\openapp.h)
+Register-ScheduledTask -TaskName "$task-open" -Action $action -Principal $principal `
     -Settings $settings -Description 'haku control - PC and room lighting' -Force | Out-Null
 
 # phone page and network scan answers: local network (and Tailscale) only

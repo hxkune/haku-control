@@ -261,29 +261,36 @@ static void migrate(void) {
     if (exists(a)) delete_tree(old);
 }
 
-// ---------------------------------------------------------------- logon task, shortcut, uninstall entry
-static int register_task(int enabled) {
-    wchar_t user[256]; ULONG ul = 256;
-    if (!GetUserNameExW(NameSamCompatible, user, &ul)) return 0;
-    wchar_t xml[4096];
+// ---------------------------------------------------------------- tasks, shortcut, uninstall entry
+// Two tasks start the app with admin rights and no prompt: haku-control at sign-in (off with "Start with Windows"), and
+// haku-control-open, without a trigger and always on, when the user opens it (openapp.h).
+static void task_xml(wchar_t *xml, const wchar_t *user, int logon, int enabled) {   // xml: 4096 characters
+    wchar_t trig[512] = L"";
+    if (logon) swprintf(trig, 512, L"<LogonTrigger><Enabled>true</Enabled><UserId>%s</UserId><Delay>PT5S</Delay></LogonTrigger>", user);
     swprintf(xml, 4096,
         L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
         L"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
         L"<RegistrationInfo><Description>haku control - PC and room lighting</Description></RegistrationInfo>\r\n"
-        L"<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>%s</UserId><Delay>PT5S</Delay></LogonTrigger></Triggers>\r\n"
+        L"<Triggers>%s</Triggers>\r\n"
         L"<Principals><Principal id=\"Author\"><UserId>%s</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n"
         L"<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
         L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><StartWhenAvailable>true</StartWhenAvailable>"
         L"<Enabled>%s</Enabled></Settings>\r\n"
-        L"<Actions Context=\"Author\"><Exec><Command>\"%s\\haku-control.exe\"</Command><WorkingDirectory>%s</WorkingDirectory></Exec></Actions>\r\n"
-        L"</Task>\r\n", user, user, enabled ? L"true" : L"false", dest, dest);
+        L"<Actions Context=\"Author\"><Exec><Command>\"%s\\haku-control.exe\"</Command><Arguments>--task</Arguments><WorkingDirectory>%s</WorkingDirectory></Exec></Actions>\r\n"
+        L"</Task>\r\n", trig, user, enabled ? L"true" : L"false", dest, dest);
+}
+
+static int register_task(const wchar_t *name, int logon, int enabled) {
+    wchar_t user[256], xml[4096]; ULONG ul = 256;
+    if (!GetUserNameExW(NameSamCompatible, user, &ul)) return 0;
+    task_xml(xml, user, logon, enabled);
     wchar_t d[MAX_PATH], tmp[MAX_PATH];   // (the task runs what this file says with admin rights)
     if (!admin_tmp(L"haku-control-setup", d)) return 0;
     swprintf(tmp, MAX_PATH, L"%s\\haku-control-task.xml", d);
     FILE *f = _wfopen(tmp, L"wb");
     if (!f) { RemoveDirectoryW(d); return 0; }
     fwrite("\xFF\xFE", 1, 2, f); fwrite(xml, sizeof(wchar_t), wcslen(xml), f); fclose(f);
-    wchar_t args[MAX_PATH + 64]; swprintf(args, MAX_PATH + 64, L"/Create /TN haku-control /XML \"%s\" /F", tmp);
+    wchar_t args[MAX_PATH + 64]; swprintf(args, MAX_PATH + 64, L"/Create /TN %s /XML \"%s\" /F", name, tmp);
     int rc = run_wait(L"schtasks.exe", args, 20000);
     DeleteFileW(tmp); RemoveDirectoryW(d);
     return rc == 0;
@@ -470,6 +477,7 @@ static int stop_app(int *fans_left) {
     if (forced) *fans_left = 1;
     // the logon task may still count the old one as running, and it ignores a new start while it does
     run_wait(L"schtasks.exe", L"/End /TN haku-control", 10000);
+    run_wait(L"schtasks.exe", L"/End /TN haku-control-open", 10000);
     Sleep(300);
     return 1;
 }
@@ -545,7 +553,8 @@ static int install(int quiet, int quiet_autostart) {
     // so nothing has to be installed by hand
     pawnio_install();
     webview2_install();
-    int task = register_task(autostart);
+    int task = register_task(L"haku-control", 1, autostart);
+    register_task(L"haku-control-open", 0, 1);   // without it the app still opens, with a prompt
     make_shortcut();
     firewall_rule(1);
     register_uninstall(bytes);
@@ -585,6 +594,7 @@ static int uninstall(void) {
     int fans_left = 0;
     if (!stop_app(&fans_left)) return 1;
     run_wait(L"schtasks.exe", L"/Delete /TN haku-control /F", 10000);
+    run_wait(L"schtasks.exe", L"/Delete /TN haku-control-open /F", 10000);
     wchar_t lnk[MAX_PATH]; shortcut_path(lnk); DeleteFileW(lnk);
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, UNINST_KEY);
     firewall_rule(0);
@@ -737,6 +747,11 @@ int wmain(void) {
     // a clean install
     delete_tree(dest);
     CHECK(update_files() == 1 && has(dest, L"haku-control.exe", "new exe") && clean(), "clean install");
+    wchar_t xml[4096];
+    task_xml(xml, L"PC\\user", 1, 0);
+    CHECK(wcsstr(xml, L"<LogonTrigger>") && wcsstr(xml, L"<Enabled>false</Enabled></Settings>"), "the sign-in task, off");
+    task_xml(xml, L"PC\\user", 0, 1);
+    CHECK(wcsstr(xml, L"<Triggers></Triggers>") && wcsstr(xml, L"<Enabled>true</Enabled></Settings>") && wcsstr(xml, L"<Arguments>--task</Arguments>"), "the task that opens it");
     // an update replaces the whole folder: a file the new version dropped is gone, the settings stay
     installed();
     CHECK(update_files() == 1 && is_new() && clean(), "update");

@@ -2392,89 +2392,6 @@
     } finally { motion('0'); fxPick(was); motion(m); }
   });
 
-  test('the intro: a key before it has loaded opens the page at once, the background ends it, stalled frames end it in bounded time', async () => {
-    const open = async () => {
-      const fr = document.createElement('iframe');
-      fr.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:600px;opacity:0;pointer-events:none';
-      const t0 = performance.now(); fr.src = '?mock#intro'; document.body.appendChild(fr);
-      // a minute to load (here and in again()): Chrome on the CI runner froze for 5 and 9 s and a frame took 17 s (0.4.111). It is
-      // the wait for the page only, what the intro itself is allowed is checked below
-      // until its app.js has run: a slow PC may still be loading it after 1.5 s; a frame that never gets there is said with
-      // where it stopped, and removed
-      try { await until(() => fr.contentDocument && fr.contentDocument.URL.includes('mock') && fr.contentDocument.readyState !== 'loading' && fr.contentWindow.setCfg && fr.contentWindow.applyMotion, 'the intro page in its frame', 60000); }
-      catch (e) {
-        const d = fr.contentDocument, P = fr.contentWindow && fr.contentWindow.performance, nm = s => s.replace(/^.*\//, '');
-        const n = P && P.getEntriesByType('navigation')[0], res = P ? P.getEntriesByType('resource').map(r => nm(r.name) + ':' + (r.responseStatus || '-') + '/' + r.decodedBodySize) : [];
-        const info = d ? [nm(d.URL), d.readyState, 'scripts ' + [...d.scripts].map(s => s.src ? nm(s.src) : 'inline').join(' '),
-          n ? 'page ' + (n.responseStatus || '-') + '/' + n.decodedBodySize + ' bytes' : 'no navigation entry', 'loaded ' + res.join(' '),
-          'ends ' + JSON.stringify(d.documentElement ? d.documentElement.outerHTML.slice(-160) : '')].join('; ') : 'no document';
-        // does the server answer the outer page right now (a stuck server, or only this frame's requests stuck)
-        const c = new AbortController(), t1 = performance.now(), tm = setTimeout(() => c.abort(), 5000);
-        const probe = await fetch('theme.css?probe', { cache: 'no-store', signal: c.signal }).then(r => r.status + ' in ' + Math.round(performance.now() - t1) + ' ms', x => 'failed: ' + x.name);
-        clearTimeout(tm);
-        fr.remove(); throw new Error(e.message + ' (' + info + '; theme.css from the outer page: ' + probe + ')');
-      }
-      fr.contentWindow.setCfg('general', 'ui_motion', '1'); fr.contentWindow.applyMotion();   // whatever this Windows says
-      fr.ms = Math.round(performance.now() - t0);
-      return fr;
-    };
-    const seen = [], saw = fr => { const ov = fr.contentDocument.getElementById('intro'); seen.push(fr.ms + ' ms ' + (!ov ? 'gone' : ov.classList.contains('run') ? 'running' : 'off')); };
-    const gone = fr => !fr.contentDocument.documentElement.classList.contains('intro') && !fr.contentDocument.getElementById('intro');
-    // the moment before it starts is short (the mock's first state comes 30 ms after hello): a frame that got past it is opened again
-    const before = fr => { const ov = fr.contentDocument.getElementById('intro'); return ov && !ov.classList.contains('run') && fr.contentDocument.documentElement.classList.contains('intro'); };
-    // The page gives the intro up 3 s after its head (index.html), and a 2-core CI runner takes 5-10 s to load the frame:
-    // such a frame says nothing about the intro, however often it is opened. In a frame that took over a second the
-    // intro is armed again as index.html does it, the page now loaded; a frame that came fast must show it by itself
-    const SLOW = 1000;
-    const again = async fr => {
-      const d = fr.contentDocument, w = fr.contentWindow;
-      await until(() => d.readyState === 'complete' && w.performance.now() > 3200, 'the intro frame, loaded and past the 3 s fallback of the page', 60000);
-      w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));   // the first one, if it still waits or plays
-      await until(() => !d.querySelector('#intro.run'), 'the first intro to end');
-      if (d.getElementById('intro')) d.getElementById('intro').remove();   // left by the fallback when intro.js came after it
-      d.documentElement.classList.remove('intro-out');
-      d.body.prepend(Object.assign(d.createElement('div'), { className: 'intro-ov', id: 'intro' }));
-      d.documentElement.classList.add('intro');
-      await new Promise((res, rej) => { const sc = d.createElement('script'); sc.src = 'intro.js'; sc.onload = res; sc.onerror = () => rej(new Error('intro.js did not load again')); d.body.appendChild(sc); });
-    };
-    let fr = await open();
-    try {
-      for (let n = 1; n < 5 && !before(fr) && fr.ms < SLOW; n++) { saw(fr); fr.remove(); fr = await open(); }
-      if (!before(fr)) { saw(fr); if (fr.ms >= SLOW) await again(fr); }
-      ok(before(fr), 'the intro had already started or was gone, 5 times: ' + seen.join(', '));
-      fr.contentWindow.dispatchEvent(new fr.contentWindow.KeyboardEvent('keydown', { key: 'Escape' }));
-      ok(gone(fr), 'a key before it loaded did not open the page');
-      // a frame whose intro was over before this test could switch motion on (a slow load, or a Windows that asks for
-      // less motion) says nothing about the intro: it is opened again, as above
-      const run = fr => fr.contentDocument.querySelector('#intro.run');
-      let i = 0; seen.length = 0;
-      for (let n = 0; n < 5; n++) {
-        fr.remove(); fr = await open();
-        for (i = 0; i++ < 60 && !run(fr) && !gone(fr);) await wait(50);
-        if (run(fr)) break;
-        saw(fr);
-        // armed again it starts after intro.js's 800 ms and its first draws, seconds on a busy 2-core runner: until it
-        // runs or ends, and which of them is said
-        if (fr.ms >= SLOW) {
-          await again(fr); const t1 = performance.now();
-          try { await until(() => run(fr) || gone(fr), 'the intro armed again', 15000); } catch { }
-          if (!run(fr)) seen.push('armed again: ' + (gone(fr) ? 'gone' : 'not started') + ' after ' + Math.round(performance.now() - t1) + ' ms');
-          break;
-        }
-      }
-      ok(run(fr), 'the intro did not start, 5 times: ' + seen.join(', '));
-      Object.defineProperty(fr.contentDocument, 'hidden', { value: true, configurable: true }); fr.contentDocument.dispatchEvent(new Event('visibilitychange'));
-      ok(gone(fr) && !fr.contentDocument.documentElement.classList.contains('intro-out'), 'the background did not end it, or ended it with the coming in');
-      fr.remove(); fr = await open();
-      if (fr.ms >= SLOW && !run(fr)) await again(fr);   // the fallback's open page is not the intro ending
-      // the bound is the intro's own, from when it starts: before that come intro.js's 800 ms and its first draws, which
-      // took over 1 s on the 2-core runner (CI saw it still on 7 s after the frame opened, its film not yet over)
-      await until(() => run(fr) || gone(fr), 'the last intro to start or end', 15000);
-      i = 0; while (i++ < 140 && !gone(fr)) await wait(50);   // the preview's page is hidden: its frames hardly come, the worst slow case
-      ok(gone(fr), 'still on 7 s after it started');
-    } finally { fr.remove(); }
-  });
-
   // the first-run guide: each test sets its own devices and puts the sample ones back
   const gdKeep = () => JSON.stringify({ devs: STATE.ext.devs, found: STATE.ext.found, bulbs: STATE.bulbs, ctls: STATE.nano.ctls, prof: STATE.cfg.general.profile, sticks: STATE.sticks, msi: STATE.msi, msi_own: STATE.msi_own, ram_src: STATE.ram_src });
   const gdBack = async k => { const o = JSON.parse(k); Object.assign(STATE.ext, { devs: o.devs, found: o.found, scanning: 0 }); STATE.bulbs = o.bulbs; STATE.nano.ctls = o.ctls; Object.assign(STATE, { sticks: o.sticks, msi: o.msi, msi_own: o.msi_own, ram_src: o.ram_src });
@@ -3038,13 +2955,14 @@
       shown(true); motion('0'); showTab('devices'); $('#cat-reset').click();
       $('#cat-where [data-v="room"]').click(); $('#cat-reset').click();
       ok(!moving(), 'tiles move with motion off');
-      // at rest the mark is a dot at the middle of the open page: both its ends are there
-      const at = $('#nav [data-tab="devices"]'), mid = at.offsetTop + at.offsetHeight / 2, ends = ['--nl', '--nt'].map(v => parseFloat(getComputedStyle($('#nav')).getPropertyValue(v)));
-      ok(ends.every(v => Math.abs(v - mid) < .01), 'the dot not at the middle of devices: ' + ends + ' vs ' + mid);
-      // the dot breathes only with motion on
-      const pulse = () => $('#nav').getAnimations().some(a => a.animationName === 'nav-pulse');
-      ok(!pulse(), 'the dot pulses with motion off');
-      motion('1'); ok(pulse(), 'the dot does not pulse with motion on'); motion('0');
+      // at rest the plate covers the open page's button, whole
+      const at = $('#nav [data-tab="devices"]'), y = () => parseFloat(getComputedStyle($('#nav')).getPropertyValue('--nl'));
+      const up = at.getBoundingClientRect().top - $('#nav').getBoundingClientRect().top + $('#nav').scrollTop;
+      ok(Math.abs(y() - up) < 1, 'the plate not on devices: ' + y() + ' vs ' + up);
+      // it slides only with motion on
+      const slides = () => $('#nav').getAnimations().some(a => a.transitionProperty === '--nl');
+      showTab('home'); y(); ok(!slides(), 'the plate slides with motion off');
+      motion('1'); y(); showTab('devices'); y(); ok(slides(), 'the plate does not slide with motion on'); motion('0');
       // neither spring gives the nav a scroll bar: a released button a little past its size, the mark past the last page
       const n = $('#nav'), last = $('#nav [data-tab="settings"]'), box = () => [n.clientWidth, n.clientHeight, n.scrollHeight].join(), was = box();
       last.style.scale = 1.02; n.style.setProperty('--ny', n.scrollHeight + 'px');
@@ -4050,45 +3968,48 @@
     tab(false); ok(true, 'no modal: Tab left alone');
   });
 
-  test('wallpapers: hidden in the open build, found pictures as buttons, one set, the old one put back, locked without Pro', async () => {
+  test('wallpapers: hidden in the open build, a tab for each source with its own pictures and answers, one set, the old one put back, locked without Pro', async () => {
     await fresh();
     const was = S.walls, st = () => $('#walls-status'), hid = id => $(id).classList.contains('hidden'), tiles = () => $$('#walls-grid .wall');
+    const go = v => $(`#walls-tabs [data-v="${v}"]`).click(), on = () => $$('#walls-tabs [aria-selected="true"]').map(b => b.dataset.v).join();
     try {
       S.walls = null; updateWalls();
       ok(hid('#walls-card') && hid('#walls-nav'), 'the open build shows the wallpapers');
-      const it = k => ({ src: k ? 'wh' : 'pc', name: k ? 'wallhaven-x' : '<b>me</b>.jpg', w: 2560, h: 1440, thumb: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' });
-      S.walls = { pro: 1, busy: 0, seq: 0, err: '', cur: -1, setting: -1, saved: 0, web: 1, dir: '', items: [] }; updateWalls();
+      const it = (src, k) => ({ src, name: src === 'pc' ? '<b>me</b>.jpg' : src + k, w: 2560, h: 1440, thumb: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' });
+      WALL_TAB = null; S.walls = { pro: 1, busy: 0, seq: 0, err: '', cur: -1, setting: -1, saved: 0, src: '', engine: 1, dir: '', items: [] }; updateWalls();
       ok(!hid('#walls-card') && !hid('#walls-nav') && !hid('#walls-find') && hid('#walls-more') && hid('#walls-restore') && !tiles().length && st().textContent === t('walls.idle'), 'before a search: ' + st().textContent);
-      ok($('#walls-web').checked && $('#walls-dir').textContent === t('walls.dir.none') && hid('#walls-dir-clear'), 'the switch or the folder');
+      ok($$('#walls-tabs button').map(b => b.dataset.v).join() === 'wh,we,pc' && on() === 'wh' && $('#walls-note').textContent === t('walls.web.note') && hid('#walls-dir-row'), 'the tabs: ' + on());
       $('#walls-find').click();
-      ok(sent.some(o => o.cmd === 'wall_find') && $('#walls-find').disabled && !hid('#walls-bar') && st().textContent === t('walls.looking'), 'Find: ' + st().textContent);
-      S.walls = { ...S.walls, busy: 0, seq: 1, items: [0, 1, 2, 3, 4, 5].map(it) }; updateWalls();
-      ok(tiles().length === 6 && !hid('#walls-more') && !$('#walls-find').disabled && hid('#walls-bar') && st().textContent === t('walls.pick'), 'found: ' + tiles().length);
-      ok(tiles()[0].title === '<b>me</b>.jpg' && !$('#walls-grid b') && tiles()[1].textContent.startsWith('wallhaven') && tiles()[0].textContent.startsWith(t('walls.pc')), 'a tile: ' + tiles()[0].outerHTML);
-      const first = tiles()[2]; updateWalls();
-      ok(tiles()[2] === first, 'a refresh with the same set rebuilt the tiles');
-      first.click();
-      ok(sent.some(o => o.cmd === 'wall_set' && o.k === 2) && tiles().every(b => b.disabled) && first.classList.contains('busy') && st().textContent === t('walls.setting'), 'a click: ' + st().textContent);
-      S.walls = { ...S.walls, busy: 0, cur: 2, setting: -1, saved: 1 }; updateWalls();
-      ok(first.classList.contains('on') && first.getAttribute('aria-pressed') === 'true' && !hid('#walls-restore'), 'the one set is not marked, or no way back');
-      $('#walls-more').click(); ok(sent.some(o => o.cmd === 'wall_more'), 'More sent nothing');
-      S.walls = { ...S.walls, busy: 0, err: 'offline' }; updateWalls();
-      ok(st().textContent === t('walls.err.offline') && st().classList.contains('bad'), 'offline: ' + st().textContent);
-      S.walls = { ...S.walls, items: [] }; updateWalls();
-      ok(st().textContent === t('walls.err.offline.0') && st().classList.contains('bad'), 'offline, nothing shown: ' + st().textContent);
-      S.walls = { ...S.walls, err: 'none', items: [] }; updateWalls();
-      ok(st().textContent === t('walls.err.none') && !st().classList.contains('bad') && !tiles().length, 'none found: ' + st().textContent);
-      const w = $('#walls-web'); w.checked = false; w.dispatchEvent(new Event('change'));
-      ok(sets('wall', 'web').some(o => o.v === '0') && !w.checked, 'wallhaven is not turned off');
-      $('#walls-dir-pick').click(); ok(sent.some(o => o.cmd === 'wall_dir'), 'Choose sent nothing');
+      ok(sent.some(o => o.cmd === 'wall_find' && o.src === 'wh') && $('#walls-find').disabled && !hid('#walls-bar') && st().textContent === t('walls.looking'), 'Find: ' + st().textContent);
+      go('pc'); ok(on() === 'pc' && localStorage.getItem('wallTab') === 'pc' && hid('#walls-bar') && st().textContent === t('walls.idle') && $('#walls-find').disabled && !hid('#walls-dir-row') && !$('#walls-note').textContent, 'another tab says it is looking');
+      S.walls = { ...S.walls, busy: 0, seq: 1, items: [it('wh', 0), it('wh', 1), it('pc', 0), it('we', 0)] }; updateWalls();
+      ok(tiles().length === 1 && tiles()[0].title === '<b>me</b>.jpg' && !$('#walls-grid b') && tiles()[0].textContent === '2560×1440' && !hid('#walls-more') && !$('#walls-find').disabled && st().textContent === t('walls.pick'), 'this PC: ' + $('#walls-grid').innerHTML);
+      const first = tiles()[0]; updateWalls();
+      ok(tiles()[0] === first, 'a refresh with the same set rebuilt the tiles');
+      go('we'); ok(tiles().length === 1 && tiles()[0].textContent === 'we0' && $('#walls-note').textContent === t('walls.engine.note'), 'Wallpaper Engine: ' + $('#walls-grid').innerHTML);
+      const we = tiles()[0]; we.click();
+      ok(sent.some(o => o.cmd === 'wall_set' && o.k === 3) && we.disabled && we.classList.contains('busy') && st().textContent === t('walls.setting'), 'a click: ' + st().textContent);
+      S.walls = { ...S.walls, busy: 0, setting: -1, err: 'engine' }; updateWalls();
+      ok(st().textContent === t('walls.err.engine') && st().classList.contains('bad'), 'not running: ' + st().textContent);
+      go('wh'); ok(tiles().length === 2 && st().textContent === t('walls.pick') && !st().classList.contains('bad'), 'its error on another tab: ' + st().textContent);
+      S.walls = { ...S.walls, err: '', cur: 1, saved: 1 }; updateWalls();
+      ok(tiles()[1].classList.contains('on') && tiles()[1].getAttribute('aria-pressed') === 'true' && !tiles()[0].classList.contains('on') && !hid('#walls-restore'), 'the one set is not marked, or no way back');
+      $('#walls-more').click(); ok(sent.some(o => o.cmd === 'wall_more' && o.src === 'wh'), 'More sent nothing');
+      for (const e of ['offline', 'none', 'nopal', 'set', 'thread']) {
+        S.walls = { ...S.walls, busy: 0, err: e }; updateWalls();
+        ok(st().textContent === t('walls.err.' + e) && st().textContent !== 'walls.err.' + e && st().classList.contains('bad') === (e !== 'none'), e + ': ' + st().textContent);
+      }
+      go('we'); S.walls = { ...S.walls, engine: 0 }; updateWalls();
+      ok(on() === 'wh' && hid('#walls-tabs [data-v="we"]'), 'Wallpaper Engine offered where it is not: ' + on());
+      go('pc'); $('#walls-dir-pick').click(); ok($('#walls-dir').textContent === t('walls.dir.none') && hid('#walls-dir-clear') && sent.some(o => o.cmd === 'wall_dir'), 'Choose sent nothing');
       S.walls = { ...S.walls, dir: 'D:\\Pics' }; updateWalls();
       ok($('#walls-dir').textContent === 'D:\\Pics' && !hid('#walls-dir-clear'), 'the folder: ' + $('#walls-dir').textContent);
       $('#walls-dir-clear').click(); ok(sent.some(o => o.cmd === 'wall_dir_clear'), 'Clear sent nothing');
-      S.walls = { ...S.walls, pro: 0, err: '', items: [0, 1].map(it), seq: 2 }; updateWalls();
-      ok(st().textContent === t('ha.pro') && hid('#walls-find') && hid('#walls-more') && !tiles().length && w.disabled && $('#walls-dir-pick').disabled && !$('#walls-badge').classList.contains('on'), 'without Pro: ' + st().textContent);
+      S.walls = { ...S.walls, pro: 0, err: '', seq: 2 }; updateWalls();
+      ok(st().textContent === t('ha.pro') && hid('#walls-find') && hid('#walls-more') && !tiles().length && $('#walls-dir-pick').disabled && !$('#walls-badge').classList.contains('on'), 'without Pro: ' + st().textContent);
       ok(!hid('#walls-restore') && !$('#walls-restore').disabled, 'putting the old one back needs Pro');
       $('#walls-restore').click(); ok(sent.some(o => o.cmd === 'wall_restore'), 'Put back sent nothing');
-    } finally { S.walls = was; setCfg('wall', 'web', '1'); updateWalls(); }
+    } finally { S.walls = was; WALL_TAB = null; localStorage.removeItem('wallTab'); updateWalls(); }
   });
 
   test('Discord status: off until switched on, and it says what Discord shows', () => {

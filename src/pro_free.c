@@ -86,7 +86,7 @@ void remote_forget(void) {}
 void remote_new_pin(void) {}
 int  remote_json(char *out, int cap) { return jcat(out, cap, 0, "{\"enabled\":0,\"on\":0,\"port\":0,\"pin\":\"\",\"paired\":0,\"urls\":[],\"none\":1}"); }
 
-void wall_find(int more) { (void)more; }
+void wall_find(const char *src, int more) { (void)src; (void)more; }
 void wall_set(int k) { (void)k; }
 void wall_restore(void) {}
 void wall_pick_dir(HWND owner) { (void)owner; }
