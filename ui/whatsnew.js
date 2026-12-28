@@ -3,6 +3,22 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.116',
+    en: ['A new look: calm, nearly black, in white and grey. The colour now comes from your lights alone.',
+      'Effects play on one big screen, on Home and in Lighting. Point at a name and the light flows into that effect; a click turns it on.',
+      'Devices are a list now, each with its brightness and its switch in the row.',
+      'Cooling: each fan’s tile draws its speed over the last minutes.',
+      'The open window asks much less of the graphics card.'],
+    ru: ['Новый вид: спокойный, почти чёрный, в белом и сером. Цвет теперь идёт только от вашей подсветки.',
+      'Эффекты играют на одном большом экране, на Главной и в «Подсветке». Наведите на название, и свет перетечёт в этот эффект; клик его включит.',
+      'Устройства теперь списком: яркость и переключатель каждого прямо в строке.',
+      'Охлаждение: в плитке каждого вентилятора видно, как менялась его скорость за последние минуты.',
+      'Открытое окно намного меньше нагружает видеокарту.'],
+    fr: ['Un nouveau style : calme, presque noir, en blanc et gris. La couleur ne vient plus que de votre éclairage.',
+      'Les effets se jouent sur un seul grand écran, dans Accueil et Éclairage. Pointez un nom et la lumière glisse vers cet effet ; un clic l’active.',
+      'Les appareils sont en liste, chacun avec sa luminosité et son interrupteur sur la ligne.',
+      'Refroidissement : la tuile de chaque ventilateur trace sa vitesse des dernières minutes.',
+      'La fenêtre ouverte sollicite bien moins la carte graphique.'] },
   { v: '0.4.115',
     en: ['New switches: slanted, with some depth, in the colour of your effect and with a soft breathing glow. Pages and the menu change more smoothly.',
       'Effect pictures move all the time the window is in sight, not only under the pointer. Minimised or fully covered, haku stops them.',
