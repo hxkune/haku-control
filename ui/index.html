@@ -344,11 +344,15 @@
     <div class="seg fx-tabs set-cats" id="walls-tabs" role="tablist"><button type="button" role="tab" data-v="wh">wallhaven.cc</button><button type="button" role="tab" data-v="we">Wallpaper Engine</button><button type="button" role="tab" data-v="pc" data-i18n="walls.pc">This PC</button></div>
     <div class="card pc-only hidden" id="walls-card">
       <div class="card-head"><h3 data-i18n="walls">Wallpapers to match</h3><span class="pro-badge" id="walls-badge"></span></div>
+      <form class="cat-bar" id="walls-q-bar" role="search">
+        <input type="search" class="cat-q" id="walls-q" maxlength="40" spellcheck="false" autocomplete="off" aria-controls="walls-grid">
+        <button class="btn small primary" id="walls-find" type="submit"><span data-i18n="walls.find">Find wallpapers</span></button>
+        <span class="walls-f" id="walls-f"></span>
+      </form>
       <p class="muted" id="walls-status" aria-live="polite"></p>
       <div class="ai-bar busy hidden" id="walls-bar"><i></i></div>
       <div class="walls-grid" id="walls-grid"></div>
       <div class="btn-row">
-        <button class="btn small primary" id="walls-find" type="button"><span data-i18n="walls.find">Find wallpapers</span></button>
         <button class="btn small hidden" id="walls-more" type="button"><span data-i18n="walls.more">Other options</span></button>
         <button class="btn small hidden" id="walls-restore" type="button"><span data-i18n="walls.restore">Put my wallpaper back</span></button>
       </div>

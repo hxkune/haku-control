@@ -438,7 +438,7 @@ int   lcd_json(char *out, int cap);   // what the widgets read now, while a layo
 void  lcd_watch(void);                // the editor is open: read the values for the next 5 s
 int   full_screen_now(void);          // pro/rules.c: a game or a film in full screen (scenarios)
 // wallpapers to match the lights (pro/wallpaper.cpp; nothing in the open build but putting the old one back)
-void  wall_find(const char *src, int more);   // 6 pictures for the palette showing, in the background: "wh" wallhaven.cc, "we" Wallpaper Engine, "pc" this PC; more: the next 6
+void  wall_find(const char *js, int more);    // 6 pictures for the palette showing, in the background: "src" "wh" wallhaven.cc, "we" Wallpaper Engine, "pc" this PC, and its filters (struct filt); more: the next 6
 void  wall_set(int k);                // the k-th shown as the desktop picture
 void  wall_restore(void);             // the desktop picture before haku's first change
 void  wall_pick_dir(HWND owner);      // a folder of the user's own pictures, looked through too

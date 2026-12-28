@@ -157,7 +157,7 @@ function applyMotion() {
 RM.addEventListener('change', applyMotion);
 applyMotion();
 
-// the effect previews follow the window: paused while it is hidden or in the background, started again on return
+// the effect previews follow the window: paused while it is minimised or wholly covered, started again on return
 function decorWake() {
   previewWake();
   if (TXB && !TXB.busy) {   // the screen builder: its video and its loop wait too
@@ -334,12 +334,27 @@ $('#aidot-form').addEventListener('submit', e => {
 // the nav's one plate (style.css draws it from --ny/--nh): a new page retargets it, nothing queues
 function navMark() {
   const b = $('#nav button.active'), n = $('#nav');
-  if (b) n.style.setProperty('--ny', b.offsetTop + 'px');   // Help is no nav page: the plate goes, and comes back from where it was
-  n.style.setProperty('--nh', (b ? b.offsetHeight : 0) + 'px');
+  n.style.setProperty('--no', b ? 1 : 0);   // Help is no nav page: the plate fades, and comes back from where it was
+  if (!b) return;
+  n.style.setProperty('--ny', b.offsetTop + 'px');  n.style.setProperty('--nh', b.offsetHeight + 'px');
 }
 { const o = new ResizeObserver(navMark); o.observe($('#nav')); $$('#nav button').forEach(b => o.observe(b)); }   // the window's size, a button that came or went
-// where a page's blocks come in from (style.css, tab-in): -1, 0 or 1 across and down
-function enterFrom(x, y) { const m = $('main').style; m.setProperty('--inx', x); m.setProperty('--iny', y); }
+// where a page comes in from (style.css, page-in): -1, 0 or 1 across and down
+function enterFrom(x, y) { const r = document.documentElement.style; r.setProperty('--inx', x); r.setProperty('--iny', y); }
+// what a click changes the page with, the old one leaving and the new one coming in; at once with animations off or the
+// window in the background. fn runs a frame later: what must read the new page right away calls showTab itself
+function pageMove(fn) {
+  const c = document.body.classList;
+  if (!document.startViewTransition || document.hidden || c.contains('calm') || c.contains('idle')) return fn();
+  const v = document.startViewTransition(fn);
+  v.ready.catch(() => { }); v.finished.catch(() => { });   // another click cuts it short
+}
+// one of a row of tabs clicked: from the side it is on
+function tabMove(b, fn) {
+  const row = [...b.parentElement.children]; enterFrom(Math.sign(row.indexOf(b) - row.findIndex(x => x.classList.contains('on'))), 0);
+  pageMove(fn);
+}
+const goTab = p => { if (route(p) !== tab) pageMove(() => showTab(p)); else showTab(p); };
 function pageTitle() {
   $('#comp').dispatchEvent(new Event('toggle'));   // open: its list in the new language
   $('#title').textContent = t(tab === 'fans' ? 'nav.cooling' : 'nav.' + tab);
@@ -384,12 +399,11 @@ function setCat(v) {
   v = $(`#set-cats button[data-v="${v}"]`) ? v : 'app';
   const ord = $$('#set-cats button').map(b => b.dataset.v), was = ord.indexOf(($('#set-cats button.on') || { dataset: {} }).dataset.v);
   enterFrom(was < 0 ? 0 : Math.sign(ord.indexOf(v) - was), 0);
-  let n = 0;   // the cards of the category come in one after another (style.css, tab-in)
-  $$('#tab-settings [data-cat]').forEach(c => { const off = c.dataset.cat !== v; c.classList.toggle('cat-off', off); if (!off) c.style.setProperty('--mi', n++); });
+  $$('#tab-settings [data-cat]').forEach(c => c.classList.toggle('cat-off', c.dataset.cat !== v));
   $$('#set-cats button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-selected', b.dataset.v === v); });
   try { localStorage.setItem('setcat', v); } catch (e) { }
 }
-$$('#set-cats button').forEach(b => b.addEventListener('click', () => setCat(b.dataset.v)));
+$$('#set-cats button').forEach(b => b.addEventListener('click', () => { if (!b.classList.contains('on')) pageMove(() => setCat(b.dataset.v)); }));
 try { setCat(localStorage.getItem('setcat')); } catch (e) { setCat('app'); }
 // the cards pack like bricks: each spans as many 1px rows as it is tall with its gap (style.css, #set-grid)
 const setRO = new ResizeObserver(() => $$('#set-grid > .card').forEach(c => { c.style.gridRowEnd = c.offsetHeight ? 'span ' + Math.ceil(c.offsetHeight + 20) : ''; }));
@@ -425,7 +439,7 @@ document.addEventListener('pointermove', e => {
   c.style.setProperty('--mx', (e.clientX - r.left) + 'px');
   c.style.setProperty('--my', (e.clientY - r.top) + 'px');
 }, { passive: true });
-$$('#nav button[data-tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));   // the bell is no page
+$$('#nav button[data-tab]').forEach(b => b.addEventListener('click', () => goTab(b.dataset.tab)));   // the bell is no page
 $$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
 
 // ------------------------------------------------------------------ colour picker
@@ -657,7 +671,7 @@ function fxTab(v) {
   try { localStorage.setItem('fxTab', v); } catch (e) { }
   buildEffects();
 }
-$('#fx-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.v !== FX_TAB) fxTab(b.dataset.v); });
+$('#fx-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.v !== FX_TAB) tabMove(b, () => fxTab(b.dataset.v)); });
 // the Effects tab's groups; an effect the map does not know goes with the waves
 const FX_GROUP = { breathe: 'calm', candle: 'calm', static: 'calm', aurora: 'calm', caustic: 'calm', caustics: 'calm',
   flow: 'waves', wave: 'waves', rainbow: 'waves', ocean: 'waves', lava: 'waves', plasma: 'waves', interference: 'waves', fire: 'waves',
@@ -2406,8 +2420,8 @@ function drawStrip(cv2, cols, mode) {
   sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(.5, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,.1)');
   c.fillStyle = sh; c.fillRect(0, 0, w, bh);
 }
-// the effect previews: ~30 frames a second, only on the Effects tab with the window in front (previewWake starts
-// it again); a still picture (animations off, or a static colour) is drawn only when it changes, and with animations
+// the effect previews: ~30 frames a second, only on Home and the Effects tab with the window in sight (previewWake
+// starts it again); a still picture (animations off, or a static colour) is drawn only when it changes, and with animations
 // off the loop stops after one pass: a new state, the grid built or filtered, a scroll or a resize wakes it
 const ANIM = { raf: 0, t0: performance.now(), last: 0 };
 const stillFx = id => id === 'static' || id === 'off';
@@ -2423,10 +2437,9 @@ function fxSpec(b) {
 }
 function animate(now) {
   ANIM.raf = 0;
-  const home = tab === 'home', still = home && !$('#home-rail').matches(':hover, :focus-within');
-  if (!home && tab !== 'effects' || document.body.classList.contains('idle')) return;
-  if (!still) ANIM.raf = requestAnimationFrame(animate);
-  if (!still && now - ANIM.last < 33) return;
+  if (tab !== 'home' && tab !== 'effects' || document.body.classList.contains('idle')) return;
+  ANIM.raf = requestAnimationFrame(animate);
+  if (now - ANIM.last < 33) return;
   ANIM.last = now;
   const calm = stillMotion(), t = calm ? 3 : (now - ANIM.t0) / 1000;
   for (const b of $$('.fx')) {
@@ -2435,8 +2448,8 @@ function animate(now) {
     const sp = fxSpec(b); if (!sp) continue;
     const { id, pal, spd } = sp;
     if (cvs.width !== cvs.clientWidth * devicePixelRatio) { cvs.width = cvs.clientWidth * devicePixelRatio; cvs.height = cvs.clientHeight * devicePixelRatio; cvs._sig = ''; }
-    const sig = id + pal + (sp.glow ? 'g' : 's');   // Home's stop where they are when the pointer leaves
-    if (calm || still || stillFx(id)) { if (cvs._sig === sig) continue; cvs._sig = sig; } else cvs._sig = home ? sig : '';
+    const sig = id + pal + (sp.glow ? 'g' : 's');
+    if (calm || stillFx(id)) { if (cvs._sig === sig) continue; cvs._sig = sig; } else cvs._sig = '';
     drawStrip(cvs, fxPreview(id, pal.map(hex2rgb), t * spd, 28, sp.get), sp.glow ? 'glow' : 'spill');
   }
   if (calm) { cancelAnimationFrame(ANIM.raf); ANIM.raf = 0; }
@@ -3528,7 +3541,7 @@ $('#sheet-ident').addEventListener('click', () => send({ cmd: 'identify', zone: 
 $('#sheet-x').addEventListener('click', closeSheet);
 $('#fx-tune').addEventListener('click', e => { const r = e.currentTarget.getBoundingClientRect(); openSheet({ k: 'fx' }, r.left + r.width / 2, r.top); });
 $('#sheet').addEventListener('pointerdown', e => { if (e.target.id === 'sheet') closeSheet(); });
-$('#sheet-page').addEventListener('click', () => { const p = SHEET.page; closeSheet(); showTab(p); });
+$('#sheet-page').addEventListener('click', () => { const p = SHEET.page; closeSheet(); goTab(p); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && SHEET.kind && pk.classList.contains('hidden') && !$('.kbd.rec')) closeSheet(); });
 // drag it around by the top bar, like a small window
 $('#sheet-head').addEventListener('pointerdown', e => {
@@ -4359,7 +4372,7 @@ document.addEventListener('keydown', e => {
 const CMDK = { items: [], shown: [], i: 0, back: null };
 function cmdkItems() {
   const L = [], cur = +cv('general', 'profile', 0);
-  [...$$('#nav button[data-tab]').filter(b => b.getClientRects().length).map(b => b.dataset.tab), 'help'].forEach(p => L.push({ id: 'p-' + p, label: t(p === 'fans' ? 'nav.cooling' : 'nav.' + p), sub: t('cmd.page'), run: () => showTab(p) }));
+  [...$$('#nav button[data-tab]').filter(b => b.getClientRects().length).map(b => b.dataset.tab), 'help'].forEach(p => L.push({ id: 'p-' + p, label: t(p === 'fans' ? 'nav.cooling' : 'nav.' + p), sub: t('cmd.page'), run: () => goTab(p) }));
   heroItems(true).forEach(h => {
     L.push({ id: 'd-' + h.key, label: h.name, sub: t('cmd.dev'), run: () => openSheet(h, innerWidth / 2, innerHeight / 3) });
     const p = devicePower(h);
@@ -4407,7 +4420,7 @@ $('#cmdk-list').addEventListener('click', e => { const li = e.target.closest('li
 $('#cmdk-list').addEventListener('mousemove', e => { const li = e.target.closest('li'); if (li && +li.dataset.i !== CMDK.i) { CMDK.i = +li.dataset.i; cmdkRender(); } });
 $('#cmdk').addEventListener('mousedown', e => { if (e.target === e.currentTarget) cmdkClose(); });
 $('#cmdk-btn').addEventListener('click', cmdkOpen);
-$('#help-btn').addEventListener('click', () => showTab('help'));
+$('#help-btn').addEventListener('click', () => goTab('help'));
 document.addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== 'KeyK') return;   // the key, not the letter: Ctrl+K also on a Russian layout
   if (!$('#cmdk').classList.contains('hidden')) { e.preventDefault(); cmdkClose(); return; }
@@ -5695,6 +5708,34 @@ $('#ai-demand').addEventListener('change', e => send({ cmd: 'ai_on_demand', v: e
 
 // ---- wallpapers to match the lights (haku Pro), picked by the palette showing: a tab each for wallhaven.cc, Wallpaper Engine and this PC
 let WALL_TAB = null; try { WALL_TAB = localStorage.getItem('wallTab'); } catch (e) { }
+// what each tab is searched by besides the colours (struct filt in pro/wallpaper.cpp): its words and lists, '' any; a list's
+// sizes and the Workshop's genres are shown as they are or as t('walls.f.<list>.<value>')
+const WALL_F = {
+  wh: { cat: ['', 'general', 'anime'], res: ['', '1440', '2160'], sort: ['', 'date_added', 'views', 'random'] },
+  we: { where: ['', 'mine'], genre: ['', 'Abstract', 'Animal', 'Anime', 'Cyberpunk', 'Fantasy', 'Game', 'Landscape', 'Music', 'Nature', 'Pixel art', 'Relaxing', 'Retro', 'Sci-Fi', 'Technology', 'Vehicle'],
+    type: ['', 'Scene', 'Video', 'Web'], res: ['', '1080', '1440', '2160'] },
+  pc: { shape: ['', 'tall'] },
+};
+let WALL_STEAM = false;   // the search over all of Steam: true once api/steam-walls.php is live on the site with its key; till then only the downloaded ones
+const weMine = () => !WALL_STEAM || !!WALL_Q.we.where;
+const WALL_Q = { wh: { q: '' }, we: { q: '' }, pc: { q: '' }, again: false };
+const wallF = src => Object.keys(WALL_F[src]).filter(k => src !== 'we' || (k !== 'where' || WALL_STEAM) && (k !== 'res' || !weMine()));   // a downloaded one does not say its size
+const wallAsk = src => { const o = { src, q: WALL_Q[src].q.trim() }; wallF(src).forEach(k => { o[k] = WALL_Q[src][k] || ''; }); if (src === 'we' && weMine()) o.where = 'mine'; return o; };
+function wallBar(src, locked) {
+  $('#walls-q-bar').classList.toggle('hidden', locked);
+  const q = $('#walls-q'), box = $('#walls-f'), key = [src, LANG, ...wallF(src)].join();
+  if (q.value !== WALL_Q[src].q) q.value = WALL_Q[src].q;
+  if (box.dataset.key === key) return;
+  box.dataset.key = key; box.textContent = '';
+  q.placeholder = t('walls.q.' + src); q.setAttribute('aria-label', q.placeholder);
+  const size = { 1080: '1920×1080', 1440: '2560×1440', 2160: '3840×2160' };
+  wallF(src).forEach(k => {
+    const s = document.createElement('select'); s.className = 'select cat-sel'; s.dataset.k = k;
+    s.title = t('walls.f.' + k); s.setAttribute('aria-label', s.title);
+    WALL_F[src][k].forEach(v => s.add(new Option(k === 'res' && v ? (src === 'wh' ? '≥ ' : '') + size[v] : t('walls.f.' + k + '.' + (v || 'any')), v)));
+    s.value = WALL_Q[src][k] || ''; box.append(s);
+  });
+}
 function updateWalls() {
   const W = S.walls, card = $('#walls-card');
   card.classList.toggle('hidden', !W); $('#walls-nav').classList.toggle('hidden', !W);   // (the open build has none)
@@ -5704,9 +5745,11 @@ function updateWalls() {
   // k is the core's own number of a picture; what a search or a click came to is told on its own tab ('' the old one put back: on any)
   const locked = !W.pro, busy = !!W.busy, items = (W.items || []).map((it, k) => ({ ...it, k })).filter(it => it.src === src), mine = !W.src || W.src === src;
   $('#walls-badge').textContent = 'Pro'; $('#walls-badge').classList.toggle('on', !locked);
+  wallBar(src, locked);
+  const f = wallAsk(src), chosen = Object.keys(f).some(k => k !== 'src' && k !== 'where' && f[k]);
   const s = $('#walls-status');
   s.textContent = locked ? t('ha.pro') : busy && mine ? t(W.busy === 2 ? 'walls.setting' : 'walls.looking') :
-    W.err && mine ? t('walls.err.' + W.err) : items.length ? t('walls.pick') : t('walls.idle');
+    W.err && mine ? t('walls.err.' + (W.err === 'none' && chosen ? 'nofind' : W.err)) : W.wait && src === 'we' ? t('walls.wait', W.wait) : items.length ? t('walls.pick') : t('walls.idle');
   s.classList.toggle('bad', !locked && !busy && mine && !!W.err && W.err !== 'none');
   $('#walls-bar').classList.toggle('hidden', !busy || !mine);
   // the thumbnails: rebuilt only when the core shows a new set (seq), so a click is never lost to a refresh
@@ -5718,28 +5761,33 @@ function updateWalls() {
       b.type = 'button'; b.className = 'wall'; b.dataset.k = it.k; b.title = it.name;
       img.src = it.thumb; img.alt = ''; img.loading = 'lazy';
       l.textContent = src === 'we' ? it.name : it.w + '×' + it.h;   // (a preview does not say its wallpaper's size)
-      b.setAttribute('aria-label', t('walls.set', it.name) + (src === 'we' ? '' : ', ' + l.textContent));
+      b.setAttribute('aria-label', t(it.sub ? 'walls.get' : 'walls.set', it.name) + (src === 'we' ? '' : ', ' + l.textContent));
       b.append(img, l); g.append(b);
+      if (it.sub) { const i = document.createElement('i'); i.textContent = 'Steam'; b.append(i); b.title = b.getAttribute('aria-label'); }
     });
   }
   $$('#walls-grid .wall').forEach(b => { const k = +b.dataset.k;
     b.classList.toggle('on', k === W.cur); b.setAttribute('aria-pressed', k === W.cur ? 'true' : 'false');
     b.classList.toggle('busy', k === W.setting); b.disabled = busy; });
-  const f = $('#walls-find'); f.classList.toggle('hidden', locked); f.disabled = busy;
+  $('#walls-find').disabled = busy;
   const m = $('#walls-more'); m.classList.toggle('hidden', locked || !items.length); m.disabled = busy;
   const r = $('#walls-restore'); r.classList.toggle('hidden', !W.saved); r.disabled = busy;
-  $('#walls-note').textContent = src === 'pc' ? '' : t(src === 'we' ? 'walls.engine.note' : 'walls.web.note');
+  $('#walls-note').textContent = src === 'pc' ? '' : t(src !== 'we' ? 'walls.web.note' : weMine() ? 'walls.engine.note' : 'walls.steam.note');
   $('#walls-dir-row').classList.toggle('hidden', src !== 'pc');
   $('#walls-dir').textContent = W.dir || t('walls.dir.none');
   $('#walls-dir-pick').disabled = locked;
   $('#walls-dir-clear').classList.toggle('hidden', locked || !W.dir);
+  if (!busy && WALL_Q.again) { WALL_Q.again = false; if (!locked) wallFind(); }   // a list changed while it was looking
 }
 // busy shown at once: the core's answer comes with the next state
 const wallCmd = (cmd, x) => { S.walls = { ...S.walls, busy: /find|more/.test(cmd) ? 1 : 2, err: '', src: x.src || '', setting: cmd === 'wall_set' ? x.k : -1 }; updateWalls(); send({ cmd, ...x }); };
 const wallSrc = () => $('#walls-tabs .on').dataset.v;
-$('#walls-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; WALL_TAB = b.dataset.v; try { localStorage.setItem('wallTab', WALL_TAB); } catch (x) { } updateWalls(); });
-$('#walls-find').addEventListener('click', () => wallCmd('wall_find', { src: wallSrc() }));
-$('#walls-more').addEventListener('click', () => wallCmd('wall_more', { src: wallSrc() }));
+$('#walls-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return; tabMove(b, () => { WALL_TAB = b.dataset.v; try { localStorage.setItem('wallTab', WALL_TAB); } catch (x) { } updateWalls(); }); });
+const wallFind = () => { if (S.walls.busy) WALL_Q.again = true; else wallCmd('wall_find', wallAsk(wallSrc())); };
+$('#walls-q-bar').addEventListener('submit', e => { e.preventDefault(); wallFind(); });
+$('#walls-q').addEventListener('input', e => { WALL_Q[wallSrc()].q = e.target.value; });
+$('#walls-f').addEventListener('change', e => { WALL_Q[wallSrc()][e.target.dataset.k] = e.target.value; wallFind(); if (e.target.dataset.k === 'where') $('#walls-f [data-k="where"]').focus(); });   // (its lists are made anew)
+$('#walls-more').addEventListener('click', () => wallCmd('wall_more', wallAsk(wallSrc())));
 $('#walls-restore').addEventListener('click', () => wallCmd('wall_restore', {}));
 $('#walls-grid').addEventListener('click', e => { const b = e.target.closest('.wall'); if (b && !b.disabled) wallCmd('wall_set', { k: +b.dataset.k, src: wallSrc() }); });
 $('#walls-dir-pick').addEventListener('click', () => send({ cmd: 'wall_dir' }));
@@ -5923,10 +5971,10 @@ function homeRail() {
   const R = $('#home-rail'), tile = e => e.target.closest('.fx');
   R.addEventListener('pointerover', e => {   // a mouse only: a finger's tap lights it at once
     if (e.pointerType !== 'mouse') return;
-    previewWake(); clearTimeout(TRY.wait); const b = tile(e); if (b) TRY.wait = setTimeout(() => tryOn(b), TRY.on ? 40 : 120);
+    clearTimeout(TRY.wait); const b = tile(e); if (b) TRY.wait = setTimeout(() => tryOn(b), TRY.on ? 40 : 120);
   });
   R.addEventListener('pointerleave', () => tryOn(null));
-  R.addEventListener('focusin', e => { previewWake(); const b = tile(e); if (b && b.matches(':focus-visible')) tryOn(b); });
+  R.addEventListener('focusin', e => { const b = tile(e); if (b && b.matches(':focus-visible')) tryOn(b); });
   R.addEventListener('focusout', () => tryOn(null));
   R.addEventListener('scroll', previewWake, { passive: true });
   R.addEventListener('click', e => {
@@ -5979,14 +6027,14 @@ $('#home-attn-list').addEventListener('click', e => {
   const x = HOME.attn[+b.closest('[data-i]').dataset.i]; if (!x) return;
   if (b.dataset.a === 'open' && x.fan) fanOpen(x.fan, b);
   else if (b.dataset.a === 'open' && x.h) { const r = b.getBoundingClientRect(); openSheet(x.h, r.left + r.width / 2, r.top); }
-  else if (b.dataset.a === 'open') showTab(x.tab);
+  else if (b.dataset.a === 'open') goTab(x.tab);
   else if (b.dataset.a === 'retry' || b.dataset.a === 'save') { b.disabled = true; setTimeout(() => { b.disabled = false; }, 3000); send({ cmd: b.dataset.a === 'save' ? 'save_retry' : 'dev_retry' }); }
   else if (b.dataset.a === 'prof') $('#prof-btn').click();
   else if (b.dataset.a === 'cf') go('cf');
   else if (b.dataset.a === 'cfgok') { HOME.cfgOk = S.cfg_full || 0; updateHome(); }
 });
-$('#home-cool').addEventListener('click', () => showTab('fans'));
-$('#home-go-fx').addEventListener('click', () => showTab('effects'));
+$('#home-cool').addEventListener('click', () => goTab('fans'));
+$('#home-go-fx').addEventListener('click', () => goTab('effects'));
 $('#home-rules-go').addEventListener('click', e => rulesOpen(e.currentTarget.getBoundingClientRect()));
 // a slider or a list under its caption (.lbl) is named by that caption for screen readers, the rows built later too;
 // by reference, so a language change follows on its own
@@ -6713,7 +6761,7 @@ let shownSent = 0;
 if (wv) wv.addEventListener('message', e => {
   const m = e.data;
   if (m.type === 'frame') onFrame(m.l);
-  else if (m.type === 'focus') document.body.classList.toggle('idle', !m.on);   // behind other windows: endless animations pause
+  else if (m.type === 'focus') document.body.classList.toggle('idle', !m.on);   // out of sight: endless animations pause
   else if (m.type === 'status') applyStatus(m);
   else if (m.type === 'go') { if (m.to === 'settings') showTab('settings'); else helpOpen(''); }   // the tray's Settings or Help
   else if (m.type === 'file_picked') filePicked(m);

@@ -59,6 +59,7 @@ int orgb_ram_match(const char *host, const char *loc, int addr) {
 typedef struct {
     unsigned int orig[EXT_MAX_LEDS]; int norig; unsigned idx; int part; setup_t st; share_t *sh;
     unsigned last[EXT_MAX_LEDS]; int nlast; unsigned one, cand; DWORD cand_at; int sent_one;
+    int asked, slow; DWORD asked_at;   // the frame's answer awaited (orgb_send), since when; slow: told in the log
 } orgb_t;
 
 static share_t *share_take(const char *host, unsigned idx) {
@@ -488,23 +489,36 @@ static int near_rgb(unsigned a, unsigned b) {
     return 1;
 }
 
-static int orgb_send(ext_dev *d, const rgbf *c, int n) {
-    // the server may tell us its device list changed: indices can shift, so reconnect
+// What the server sent meanwhile. Its device list changed: indices can shift, so 0, reconnect. The count it was asked
+// for after the last frame: that frame is on the LEDs. 1: all read
+static int orgb_read(ext_dev *d) {
+    orgb_t *o = d->priv;
     u_long avail = 0;
     while (ioctlsocket(d->sock, FIONREAD, &avail) == 0 && avail >= 16) {
         unsigned char h[16];
         if (!tcp_recv_all(d->sock, h, 16) || memcmp(h, "ORGB", 4)) return 0;
         unsigned id, len; memcpy(&id, h + 8, 4); memcpy(&len, h + 12, 4);
         if (id == PKT_DEVICE_LIST_UPDATED) return 0;
+        if (id == PKT_REQUEST_CONTROLLER_COUNT && o->asked) {
+            DWORD ms = GetTickCount() - o->asked_at; o->asked = 0;
+            if (ms >= 250 && !o->slow) { o->slow = 1; logf_("dev.%d (openrgb): OpenRGB took %lu ms to show a frame", d->id, ms); }
+        }
         unsigned char tmp[512];
         while (len) { int k = len > sizeof(tmp) ? (int)sizeof(tmp) : (int)len; if (!tcp_recv_all(d->sock, tmp, k)) return 0; len -= k; }
     }
+    return 1;
+}
+
+static int orgb_send(ext_dev *d, const rgbf *c, int n) {
+    if (!orgb_read(d)) return 0;
+    orgb_t *o = d->priv; DWORD now = GetTickCount();
     // OpenRGB gone: readable with nothing to read (unchanged frames are not sent, so a send would not tell)
+    u_long avail = 0;
+    ioctlsocket(d->sock, FIONREAD, &avail);
     if (!avail) {
         fd_set rs; FD_ZERO(&rs); FD_SET(d->sock, &rs); struct timeval tv = { 0, 0 }; char b;
         if (select(0, &rs, NULL, NULL, &tv) == 1 && recv(d->sock, &b, 1, MSG_PEEK) <= 0) return 0;
     }
-    orgb_t *o = d->priv;
     if (o->st.how == DRIVE_ONE) {   // one colour for the whole controller: its Static mode, with the frame's average
         float r = 0, g = 0, b = 0;
         for (int i = 0; i < n; i++) { r += c[i].r; g += c[i].g; b += c[i].b; }
@@ -513,7 +527,6 @@ static int orgb_send(ext_dev *d, const rgbf *c, int n) {
         // a mode command can restart the controller's fade: sent only for a new colour that has held for a moment,
         // so an animation is not played on it as a stream of mode changes; going dark and lighting again are not
         // waited out
-        DWORD now = GetTickCount();
         if (o->sent_one) {
             if (near_rgb(v, o->one)) { o->cand_at = 0; return 1; }
             if (v && o->one) {
@@ -526,7 +539,12 @@ static int orgb_send(ext_dev *d, const rgbf *c, int n) {
     unsigned col[EXT_MAX_LEDS];
     for (int i = 0; i < n; i++) col[i] = to8(c[i].r) | to8(c[i].g) << 8 | to8(c[i].b) << 16;
     if (n == o->nlast && !memcmp(col, o->last, n * 4)) return 1;   // the same frame again: nothing to send
-    if (!send_colors(d, col, n)) return 0;
+    // OpenRGB writes a connector's frame before it reads the next packet. Four of a board's at 30/s were more than an
+    // ASUS board takes (report 34707b7981): they queued up, and a new effect showed only once the queue had run out.
+    // So each frame is followed by a question, and the next one waits for its answer (3 s at most, if none comes)
+    if (o->asked && now - o->asked_at < 3000) return SEND_BUSY;
+    if (!send_colors(d, col, n) || !send_pkt(d->sock, 0, PKT_REQUEST_CONTROLLER_COUNT, NULL, 0)) return 0;
+    o->asked = 1; o->asked_at = now;
     memcpy(o->last, col, n * 4); o->nlast = n;
     return 1;
 }
@@ -545,6 +563,8 @@ static void orgb_leave(ext_dev *d, int how) {
 
 static void orgb_close(ext_dev *d) {
     orgb_t *o = d->priv;
+    // an answer left unread makes the close a reset, and the server drops what it has not read yet (the dark frame of leave)
+    for (DWORD t = GetTickCount(); o && o->asked && GetTickCount() - t < 300 && orgb_read(d);) Sleep(2);
     if (o && o->sh) { AcquireSRWLockExclusive(&sh_lk); o->sh->users--; ReleaseSRWLockExclusive(&sh_lk); }
     if (d->sock != INVALID_SOCKET) closesocket(d->sock);
     d->sock = INVALID_SOCKET;

@@ -129,7 +129,7 @@ class orgb_controller:
     def __init__(self, name, ctype, nleds, matrix, modes=MODES, active=1, loc='HID: fake', zones=None):
         self.name, self.ctype, self.modes, self.active, self.loc = name, ctype, modes, active, loc
         self.zones = zones or [('Main', nleds - 4, matrix, False), ('Logo', 4, None, False)]
-        self.stuck, self.counts, self.last = False, {}, 0
+        self.stuck, self.counts, self.last, self.slow = False, {}, 0, 0
     def data(self):
         body = struct.pack('<i', self.ctype) + orgb_str(self.name) + orgb_str('fake device') + orgb_str('1.0') + orgb_str('SN1') + orgb_str(self.loc)
         body += struct.pack('<Hi', len(self.modes), self.active)
@@ -193,7 +193,8 @@ def orgb_client(c, addr):
                 if pid == 9000: out(9000, dev, struct.pack('<IIIII', *(x.counts.get(i, 0) for i in (1100, 1101, 1050, 1051)), x.last)); x.counts = {}
                 elif pid == 9001: x.stuck = bool(data[0])
                 elif pid == 9002: x.active = data[0]
-                elif pid == 9003: c.close(); return   # 9003 the connection dropped
+                elif pid == 9003: c.close(); return   # 9003 the connection dropped,
+                elif pid == 9004: x.slow = data[0] / 1000   # 9004 the ms its LEDs take a frame
             else:
                 x = ORGB_CTRL[dev] if dev < len(ORGB_CTRL) else None
                 if x: x.counts[pid] = x.counts.get(pid, 0) + 1
@@ -209,6 +210,7 @@ def orgb_client(c, addr):
                     z = 4 if pid == 1051 else 0
                     n = struct.unpack('<H', data[4 + z:6 + z])[0]
                     first = data[6 + z:10 + z]
+                    if x and x.slow: time.sleep(x.slow)
                     if x and n: x.last = struct.unpack('<I', first)[0]
                     rates.setdefault((dev, pid), Rate(f'openrgb {dev}')).hit(f'{n} colours, first=#{first[:3].hex()}')
                 else: log('openrgb', f'packet {pid} ({size} bytes)')

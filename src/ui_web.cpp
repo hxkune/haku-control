@@ -68,8 +68,19 @@ static char *big_buf(void) {
 static void send_state(void) { char *b = big_buf(); app_state_json(b, 512 * 1024); post(b); }
 // the whole state changed (profile, preset, devices...): also tells a phone, which sees the new number in /api/status
 static void post_state(void) { InterlockedIncrement(&g_state_rev); send_state(); }
-// the window in the background: the page pauses its animations and the live view slows down (ui/app.js)
+// the window minimised or wholly behind others: the page stops its animations (ui/app.js); in sight it never does, in front or not
 static void post_focus(bool on) { post(on ? "{\"type\":\"focus\",\"on\":1}" : "{\"type\":\"focus\",\"on\":0}"); }
+static bool seen = true;
+static void set_seen(bool on) { if (on != seen) { seen = on; post_focus(on); } }
+// some of the window is in sight: its middle or a place near a corner is not under another window
+static bool in_sight(HWND h) {
+    RECT r; if (IsIconic(h) || !GetWindowRect(h, &r)) return false;
+    if (GetForegroundWindow() == h) return true;
+    int x = (r.right - r.left) / 12, y = (r.bottom - r.top) / 12;
+    POINT p[] = { { (r.left + r.right) / 2, (r.top + r.bottom) / 2 }, { r.left + x, r.top + y }, { r.right - x, r.top + y }, { r.left + x, r.bottom - y }, { r.right - x, r.bottom - y } };
+    for (POINT q : p) if (GetAncestor(WindowFromPoint(q), GA_ROOT) == h) return true;
+    return false;
+}
 static void post_status(void) { static char b[512 * 1024];   // many devices pass 64 KB
     app_status_json(b, sizeof(b)); post(b); }
 // the live colours: 20 a second while the page draws them (Home, Devices, a device's sheet: {"cmd":"frames","live":1}),
@@ -242,7 +253,7 @@ static const char *pick_file(const std::string &req, bool pictures) {
 
 static void on_message(const std::string &js) {
     std::string cmd = field(js, "cmd");
-    if (cmd == "hello") { page_ready = true; send_state(); post_focus(GetForegroundWindow() == wnd); post_go(); }
+    if (cmd == "hello") { page_ready = true; send_state(); post_focus(seen); post_go(); }
     else if (cmd == "shown") unfold_page();
     else if (cmd == "get") send_state();
     else if (cmd == "frames") { bool was = live_view; live_view = field(js, "live") == "1"; if (live_view && !was && !IsIconic(wnd)) post_frame(); }   // the picture at once, not at the next tick
@@ -394,7 +405,7 @@ static void on_message(const std::string &js) {
     else if (cmd == "cf_end") { conflicts_end(field(js, "id").c_str()); post_status(); }
     else if (cmd == "ai_setup") { ollama_setup(); post_status(); }
     // wallpapers: not in remote_allowed, this PC's desktop and folders
-    else if (cmd == "wall_find" || cmd == "wall_more") { wall_find(field(js, "src").c_str(), cmd == "wall_more"); post_status(); }
+    else if (cmd == "wall_find" || cmd == "wall_more") { wall_find(js.c_str(), cmd == "wall_more"); post_status(); }
     else if (cmd == "wall_set") { wall_set(atoi(field(js, "k").c_str())); post_status(); }
     else if (cmd == "wall_restore") { wall_restore(); post_status(); }
     else if (cmd == "wall_dir") { wall_pick_dir(wnd); post_status(); }
@@ -590,8 +601,9 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SIZE:
         // minimised, the page is hidden: WebView2 stops drawing and throttles its timers
         if (ctrl) ctrl->put_IsVisible(wp != SIZE_MINIMIZED);
+        if (page_ready && seen == (wp == SIZE_MINIMIZED)) { set_seen(!seen); if (seen) post_status(); }
         fit(); return 0;
-    case WM_ACTIVATE: post_focus(LOWORD(wp) != WA_INACTIVE); break;
+    case WM_ACTIVATE: if (LOWORD(wp) != WA_INACTIVE && !IsIconic(h)) set_seen(true); break;
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mm = (MINMAXINFO *)lp;
         UINT dpi = GetDpiForWindow(h);
@@ -602,13 +614,17 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETFOCUS: if (ctrl) ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return 0;
     case WM_TIMER:
         if (!page_ready) return 0;
-        if (wp == FRAME_TIMER) {   // 20 a second in front, 5 behind other windows, 2.5 for the glow alone, none minimised
+        if (wp == FRAME_TIMER) {   // 20 a second, 2.5 for the glow alone, none out of sight
             static unsigned n;
-            unsigned every = !live_view ? 8 : GetForegroundWindow() != h ? 4 : 1;
-            if (IsIconic(h) || ++n % every) return 0;
+            if (!seen || ++n % (live_view ? 1 : 8)) return 0;
             post_frame();
         }
-        if (wp == STATUS_TIMER) post_status();
+        if (wp == STATUS_TIMER && !IsIconic(h)) {
+            static int hid;   // covered for 3 s: not for a window dragged across, nor while it still unfolds
+            hid = in_sight(h) ? 0 : hid + 1;
+            if (!hid || hid >= 3) set_seen(!hid);
+            post_status();
+        }
         return 0;
     case WM_UI_REFRESH: if (wp) send_state(); else post_status(); return 0;
     case WM_SETTINGCHANGE:

@@ -69,7 +69,9 @@ static void done(ext_dev *d, int how) { if (d->priv) { drv_openrgb.leave(d, how)
 static int frame(ext_dev *d, float r, float g, float b) {
     rgbf c[EXT_MAX_LEDS];
     for (int i = 0; i < d->nleds; i++) c[i] = (rgbf){ r, g, b };
-    return drv_openrgb.send(d, c, d->nleds);
+    int res;   // offered again until the frame before is shown, as devices.c does
+    while ((res = drv_openrgb.send(d, c, d->nleds)) == SEND_BUSY) Sleep(1);
+    return res;
 }
 
 // ---- the send pace (devices.h): frames every `frame` ms with a few ms of jitter for `ms`, a pause of `pause` ms
@@ -350,6 +352,26 @@ int main(void) {
     d = dev(41, 2);
     CHECK(drv_openrgb.open(d) && d->rate == 0, "graphics card on USB: no limit of its own");
     done(d, LEAVE_RESTORE);
+
+    // a controller slower than the frames (60 ms each, 30 offered a second for 1.5 s): none queue up, the last is shown at once
+    fault(1, 9004, 60);
+    d = dev(42, 1);
+    drv_openrgb.open(d); counts(1);
+    int took = 0, busy = 0;
+    for (int i = 0; i < 45; i++) {
+        rgbf c[EXT_MAX_LEDS];
+        for (int j = 0; j < d->nleds; j++) c[j] = (rgbf){ i / 45.0f, 1, 0 };
+        int r = drv_openrgb.send(d, c, d->nleds);
+        if (r == SEND_BUSY) busy++; else if (r) took++;
+        Sleep(33);
+    }
+    DWORD t0 = GetTickCount();
+    frame(d, 0, 0, 1);
+    while (counts(1).last != 0xFF0000 && GetTickCount() - t0 < 5000) {}
+    t0 = GetTickCount() - t0;
+    snprintf(what, sizeof(what), "slow controller: %d frames taken, %d held back, the newest shown in %lu ms", took, busy, t0);
+    CHECK(took >= 8 && took <= 25 && busy > 10 && t0 < 400, what);
+    done(d, LEAVE_KEEP); fault(1, 9004, 0);
 
     // the connection lost: the next frame says so even when nothing would be sent
     d = dev(9, 0);

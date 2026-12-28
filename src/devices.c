@@ -347,10 +347,12 @@ static unsigned __stdcall worker(void *p) {
             for (int i = 0; i < n; i++) { q[i * 3] = to8(cur[i].r); q[i * 3 + 1] = to8(cur[i].g); q[i * 3 + 2] = to8(cur[i].b); }
             int same = seq == seen[k] || !memcmp(q, last8[k], n * 3);
             if (same && now - last_send[k] < 1000) continue;   // unchanged: keep-alive only
-            seen[k] = seq;
             if (d->reverse) for (int i = 0; i < n / 2; i++) { rgbf t = cur[i]; cur[i] = cur[n - 1 - i]; cur[n - 1 - i] = t; }
             char was[sizeof(d->info)]; strcpy_s(was, sizeof(was), d->info);
-            if (d->drv->send(d, cur, n)) {
+            int sent = d->drv->send(d, cur, n);
+            if (sent == SEND_BUSY) continue;
+            seen[k] = seq;
+            if (sent) {
                 memcpy(last8[k], q, n * 3);
                 due[k] = ext_pace_next(now, due[k], interval);
                 last_send[k] = now;

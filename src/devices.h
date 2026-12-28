@@ -21,6 +21,7 @@ typedef struct { unsigned t; unsigned char code, a, n; } ext_ev;   // t: time();
 
 // What the device does when we let go of it ([general] on_exit, or the device switched off in the app).
 enum { LEAVE_OFF, LEAVE_KEEP, LEAVE_RESTORE };
+enum { SEND_BUSY = -2 };
 
 // What a device can show, set by its driver on open (shown on its card): not stated, effects frame by frame, its
 // effects through a mode that is not made for it (may fade at each colour), one steady colour only, no mode haku
@@ -47,7 +48,8 @@ typedef struct {
     // Connect and read the device info. Fills d->nleds (when the device reports it), d->info, maybe d->name.
     // Returns 1 when the device is ready for frames.
     int  (*open)(ext_dev *d);
-    // One frame, n = d->nleds colours (0..1 sRGB, brightness already applied). Returns 0 if the connection is lost.
+    // One frame, n = d->nleds colours (0..1 sRGB, brightness already applied). Returns 0 if the connection is lost,
+    // SEND_BUSY when the frame before is not shown yet: nothing was sent, the newest frame is offered again soon.
     int  (*send)(ext_dev *d, const rgbf *c, int n);
     // Let go of the device: LEAVE_OFF / LEAVE_KEEP / LEAVE_RESTORE (the state it had before open, if the driver can).
     void (*leave)(ext_dev *d, int how);

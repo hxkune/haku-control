@@ -12,6 +12,10 @@
   const sets = (s, k) => sent.filter(o => o.cmd === 'set' && o.s === s && o.k === k);
   const key = (el, k, ctrl) => { const e = new KeyboardEvent('keydown', { key: k, ctrlKey: !!ctrl, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; };
   await wait(400);   // the first state
+  // the browser changes a page a frame later (startViewTransition): done at once here, so a click's page is read right away;
+  // the test "a page change by the browser itself" uses the real one
+  const SVT = document.startViewTransition;
+  document.startViewTransition = f => { f(); return { ready: Promise.resolve(), finished: Promise.resolve() }; };
   const tests = [];
   const test = (name, fn) => tests.push([name, fn]);
   const fresh = async () => { UNDO.length = 0; sent.length = 0; await wait(80); };
@@ -672,7 +676,7 @@
       ok(hb.getAttribute('aria-label') === t('nav.help') && hb.title === t('nav.help'), 'the ? button has no name');
       hb.click(); await wait(20);
       ok(tab === 'help' && $('#tab-help').classList.contains('active') && hb.classList.contains('on') && hb.getAttribute('aria-current') === 'page', 'the ? button did not open Help');
-      ok($('#nav').style.getPropertyValue('--nh') === '0px' && !$('#nav button.active'), 'a nav page still marked on Help');
+      ok($('#nav').style.getPropertyValue('--no') === '0' && !$('#nav button.active'), 'a nav page still marked on Help');
       showTab('home'); ok(!hb.classList.contains('on') && !hb.hasAttribute('aria-current'), 'the ? button stays on');
       cmdkOpen(); $('#cmdk-q').value = t('nav.help'); cmdkFilter();
       ok(CMDK.shown.some(x => x.id === 'p-help'), 'Ctrl+K does not find Help: ' + CMDK.shown.map(x => x.id));
@@ -2310,7 +2314,7 @@
     } finally { motionBack(w); showTab('home'); }
   });
 
-  test('effect previews: one loop, only on Effects in front; the preset window opened twice runs one, none once closed', async () => {
+  test('effect previews: one loop, on Home and Effects while the window is in sight; the preset window opened twice runs one, none once closed', async () => {
     await fresh();
     const raf = window.requestAnimationFrame, caf = window.cancelAnimationFrame, Q = new Map();
     let id = 1e6, now = performance.now();
@@ -2327,7 +2331,8 @@
       ok(n(animate) === 0 && !ANIM.raf, 'still running in the background');
       document.body.classList.remove('idle'); await wait(0);
       ok(n(animate) === 1, 'loops back in front: ' + n(animate));
-      showTab('home'); tick(); ok(n(animate) === 0, 'running off Effects');
+      showTab('home'); tick(); tick(); ok(n(animate) === 1, 'loops on Home, nothing pointed at: ' + n(animate));
+      showTab('devices'); tick(); ok(n(animate) === 0, 'running off Home and Effects');
       presetDialog(0, 'x'); presetDialog(0, 'x');
       ok(n(pdlgPreview) === 1, 'preset window loops: ' + n(pdlgPreview));
       tick(); ok(n(pdlgPreview) === 1, 'preset window loops after a frame: ' + n(pdlgPreview));
@@ -2676,7 +2681,7 @@
       // texts that are only in English: same in Russian (names, units) says nothing
       const only = new Set(Object.keys(STR.en).filter(k => STR.en[k] !== STR.ru[k] && !/[<{]/.test(STR.en[k]) && /[a-z]{3}/.test(STR.en[k])).map(k => STR.en[k]));
       Object.values(STR.ru).forEach(v => only.delete(v));
-      S.ext.devs.concat(S.bulbs).forEach(d => only.delete(d.name));   // names are the user's
+      S.ext.devs.concat(S.bulbs, presets()).forEach(d => only.delete(d.name));   // names are the user's
       for (const p of ['home', 'effects', 'devices', 'fans', 'settings']) {
         $('#lang button[data-v="en"]').click(); showTab(p); await wait(60); $('#lang button[data-v="ru"]').click(); await wait(60);
         const w = document.createTreeWalker($('.app') || document.body, NodeFilter.SHOW_TEXT); let n;
@@ -2956,50 +2961,64 @@
       $('#cat-where [data-v="room"]').click(); $('#cat-reset').click();
       ok(!moving(), 'tiles move with motion off');
       // at rest the plate covers the open page's button, whole
-      const at = $('#nav [data-tab="devices"]'), y = () => parseFloat(getComputedStyle($('#nav')).getPropertyValue('--nl'));
+      const at = $('#nav [data-tab="devices"]'), y = () => new DOMMatrix(getComputedStyle($('#nav'), '::before').transform).m42;
       const up = at.getBoundingClientRect().top - $('#nav').getBoundingClientRect().top + $('#nav').scrollTop;
       ok(Math.abs(y() - up) < 1, 'the plate not on devices: ' + y() + ' vs ' + up);
       // it slides only with motion on
-      const slides = () => $('#nav').getAnimations().some(a => a.transitionProperty === '--nl');
+      const slides = () => $('#nav').getAnimations({ subtree: true }).some(a => a.transitionProperty === 'transform' && a.effect.pseudoElement === '::before');
       showTab('home'); y(); ok(!slides(), 'the plate slides with motion off');
       motion('1'); y(); showTab('devices'); y(); ok(slides(), 'the plate does not slide with motion on'); motion('0');
-      // neither spring gives the nav a scroll bar: a released button a little past its size, the mark past the last page
+      // the nav gets no scroll bar from a released button springing a little past its size
       const n = $('#nav'), last = $('#nav [data-tab="settings"]'), box = () => [n.clientWidth, n.clientHeight, n.scrollHeight].join(), was = box();
-      last.style.scale = 1.02; n.style.setProperty('--ny', n.scrollHeight + 'px');
-      const sprung = box(); last.style.scale = ''; navMark();
+      last.style.scale = 1.02;
+      const sprung = box(); last.style.scale = '';
       ok(sprung === was, 'the nav scrolls under its own motion: ' + was + ' -> ' + sprung);
       motion('1'); $('#cat-where [data-v="room"]').click(); $('#cat-reset').click();
       ok(moving(), 'no tile moved with motion on');
     } finally { motionBack(w); STATE.ext.devs.pop(); emit(STATE); await wait(80); }
   });
 
+  test('a page change by the browser itself: the page is there in a moment, the last of quick clicks wins, nothing is thrown', async () => {
+    await fresh();
+    const w = motionWas(), stub = document.startViewTransition, bad = [], on = e => bad.push(String(e.reason)), nav = p => $(`#nav [data-tab="${p}"]`).click();
+    addEventListener('unhandledrejection', on);
+    document.startViewTransition = f => SVT.call(document, f);
+    try {
+      motion('1'); showTab('home');
+      nav('devices'); await until(() => tab === 'devices' && $('#tab-devices').classList.contains('active'), 'the page clicked');
+      nav('effects'); nav('fans'); nav('settings'); await until(() => tab === 'settings', 'the last page clicked');
+      await wait(700); ok(tab === 'settings' && !bad.length, 'after quick clicks: ' + tab + ' ' + bad);
+    } finally { document.startViewTransition = stub; removeEventListener('unhandledrejection', on); motionBack(w); showTab('home'); }
+  });
+
   test('motion: pages, settings cards, dialogs, the sheet and pressed buttons move with a direction, and not at all with animations off', async () => {
     await fresh();
-    const w = motionWas(), an = q => getComputedStyle($(q)).animationName, from = k => $('main').style.getPropertyValue(k);
-    const ptr = (el, k) => el.dispatchEvent(new PointerEvent(k, { bubbles: true })), b = $('#nav [data-tab="home"]');
-    const look = () => [an('#tab-settings .card:not(.cat-off)'), an('#pdlg-form'), an('#sheet .sheet')].join();
+    const w = motionWas(), an = q => getComputedStyle($(q)).animationName, from = k => document.documentElement.style.getPropertyValue(k);
+    const svt = document.startViewTransition; let moves = 0;   // the browser's own page change, counted and done at once
+    document.startViewTransition = f => { moves++; f(); return { ready: Promise.resolve(), finished: Promise.resolve() }; };
+    const ptr = (el, k) => el.dispatchEvent(new PointerEvent(k, { bubbles: true })), b = $('#nav [data-tab="home"]'), press = () => b.getAnimations().filter(a => !a.transitionProperty);   // (its colour changes with the page)
+    const look = () => [an('#pdlg-form'), an('#sheet .sheet')].join();
     try {
       shown(true); motion('1'); showTab('home');
-      ok(an('#tab-home > .card') === 'tab-in', 'a page block does not come in: ' + an('#tab-home > .card'));
-      showTab('fans'); ok(from('--inx') === '0' && from('--iny') === '1', 'a page further down does not come from below: ' + from('--inx') + ' ' + from('--iny'));
+      $('#nav [data-tab="fans"]').click(); ok(moves === 1 && tab === 'fans', 'a page does not come in: ' + moves + ' ' + tab);
+      $('#nav [data-tab="fans"]').click(); ok(moves === 1, 'the page already open comes in again');
+      ok(from('--inx') === '0' && from('--iny') === '1', 'a page further down does not come from below: ' + from('--inx') + ' ' + from('--iny'));
       showTab('home'); ok(from('--iny') === '-1', 'a page further up does not come from above: ' + from('--iny'));
       showTab('settings'); setCat('app'); setCat('control');
-      const cards = $$('#tab-settings [data-cat="control"]');
       ok(from('--inx') === '1' && from('--iny') === '0', 'the next category does not come from the right: ' + from('--inx') + ' ' + from('--iny'));
-      ok(cards.length > 1 && cards.every((c, i) => c.style.getPropertyValue('--mi') === String(i) && getComputedStyle(c).animationName === 'tab-in'), 'its cards do not come in one after another');
-      setCat('app'); ok(from('--inx') === '-1', 'the category before does not come from the left: ' + from('--inx'));
+      $('#set-cats [data-v="app"]').click(); ok(moves === 2 && from('--inx') === '-1', 'the category before does not come from the left: ' + from('--inx'));
       document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 40, clientY: 50, detail: 1 }));
       ok($('#pdlg-form').style.getPropertyValue('--px') === '40px' && $('#pdlg-form').style.getPropertyValue('--py') === '50px', 'a dialog does not know where the click was');
       $('#pdlg').classList.remove('hidden'); openSheet({ k: 'fx' }, 0, 0);
       ok(an('#pdlg-form') === 'dlg-in' && an('#sheet .sheet') !== 'none', 'a dialog or the sheet opens still: ' + look());
-      ptr(b, 'pointerdown'); ok(b.getAnimations().length === 1 && parseFloat(b.getAnimations()[0].effect.getKeyframes()[1].scale) < 1 && b.getAnimations()[0].effect.getTiming().fill === 'forwards', 'a pressed button does not sink and stay down');
-      ptr(b, 'pointerup'); ok(b.getAnimations().length === 1 && b.getAnimations()[0].effect.getTiming().fill !== 'forwards', 'a released button does not spring back');
-      b.getAnimations().forEach(a => a.cancel());
+      ptr(b, 'pointerdown'); ok(press().length === 1 && parseFloat(press()[0].effect.getKeyframes()[1].scale) < 1 && press()[0].effect.getTiming().fill === 'forwards', 'a pressed button does not sink and stay down');
+      ptr(b, 'pointerup'); ok(press().length === 1 && press()[0].effect.getTiming().fill !== 'forwards', 'a released button does not spring back');
+      press().forEach(a => a.cancel());
       motion('0'); openSheet({ k: 'fx' }, 0, 0);
-      ok(look() === 'none,none,none', 'something still comes in with animations off: ' + look());
-      showTab('home'); ok(an('#tab-home > .card') === 'none', 'a page block moves with animations off');
-      ptr(b, 'pointerdown'); ptr(b, 'pointerup'); ok(!b.getAnimations().length, 'a button springs with animations off');
-    } finally { $('#pdlg').classList.add('hidden'); closeSheet(); setCat('app'); motionBack(w); }
+      ok(look() === 'none,none', 'something still comes in with animations off: ' + look());
+      b.click(); ok(moves === 2 && tab === 'home', 'a page moves with animations off');
+      ptr(b, 'pointerdown'); ptr(b, 'pointerup'); ok(!press().length, 'a button springs with animations off');
+    } finally { $('#pdlg').classList.add('hidden'); closeSheet(); setCat('app'); motionBack(w); document.startViewTransition = svt; }
   });
 
   test('settings: one category at a time, picked by its tab and kept', async () => {
@@ -3971,6 +3990,7 @@
   test('wallpapers: hidden in the open build, a tab for each source with its own pictures and answers, one set, the old one put back, locked without Pro', async () => {
     await fresh();
     const was = S.walls, st = () => $('#walls-status'), hid = id => $(id).classList.contains('hidden'), tiles = () => $$('#walls-grid .wall');
+    WALL_STEAM = true;
     const go = v => $(`#walls-tabs [data-v="${v}"]`).click(), on = () => $$('#walls-tabs [aria-selected="true"]').map(b => b.dataset.v).join();
     try {
       S.walls = null; updateWalls();
@@ -3986,7 +4006,7 @@
       ok(tiles().length === 1 && tiles()[0].title === '<b>me</b>.jpg' && !$('#walls-grid b') && tiles()[0].textContent === '2560×1440' && !hid('#walls-more') && !$('#walls-find').disabled && st().textContent === t('walls.pick'), 'this PC: ' + $('#walls-grid').innerHTML);
       const first = tiles()[0]; updateWalls();
       ok(tiles()[0] === first, 'a refresh with the same set rebuilt the tiles');
-      go('we'); ok(tiles().length === 1 && tiles()[0].textContent === 'we0' && $('#walls-note').textContent === t('walls.engine.note'), 'Wallpaper Engine: ' + $('#walls-grid').innerHTML);
+      go('we'); ok(tiles().length === 1 && tiles()[0].textContent === 'we0' && $('#walls-note').textContent === t('walls.steam.note'), 'Wallpaper Engine: ' + $('#walls-grid').innerHTML);
       const we = tiles()[0]; we.click();
       ok(sent.some(o => o.cmd === 'wall_set' && o.k === 3) && we.disabled && we.classList.contains('busy') && st().textContent === t('walls.setting'), 'a click: ' + st().textContent);
       S.walls = { ...S.walls, busy: 0, setting: -1, err: 'engine' }; updateWalls();
@@ -4006,10 +4026,42 @@
       ok($('#walls-dir').textContent === 'D:\\Pics' && !hid('#walls-dir-clear'), 'the folder: ' + $('#walls-dir').textContent);
       $('#walls-dir-clear').click(); ok(sent.some(o => o.cmd === 'wall_dir_clear'), 'Clear sent nothing');
       S.walls = { ...S.walls, pro: 0, err: '', seq: 2 }; updateWalls();
-      ok(st().textContent === t('ha.pro') && hid('#walls-find') && hid('#walls-more') && !tiles().length && $('#walls-dir-pick').disabled && !$('#walls-badge').classList.contains('on'), 'without Pro: ' + st().textContent);
+      ok(st().textContent === t('ha.pro') && hid('#walls-q-bar') && hid('#walls-more') && !tiles().length && $('#walls-dir-pick').disabled && !$('#walls-badge').classList.contains('on'), 'without Pro: ' + st().textContent);
       ok(!hid('#walls-restore') && !$('#walls-restore').disabled, 'putting the old one back needs Pro');
       $('#walls-restore').click(); ok(sent.some(o => o.cmd === 'wall_restore'), 'Put back sent nothing');
-    } finally { S.walls = was; WALL_TAB = null; localStorage.removeItem('wallTab'); updateWalls(); }
+    } finally { S.walls = was; WALL_TAB = null; WALL_STEAM = false; localStorage.removeItem('wallTab'); updateWalls(); }
+  });
+
+  test('wallpapers: words and filters of each tab go with its search; a list searches at once, also one changed meanwhile; a Workshop one waits for Steam', async () => {
+    await fresh();
+    const was = S.walls, st = () => $('#walls-status').textContent, sel = k => $(`#walls-f [data-k="${k}"]`), go = v => $(`#walls-tabs [data-v="${v}"]`).click();
+    const finds = () => sent.filter(o => o.cmd === 'wall_find'), last = () => JSON.stringify((({ cmd, ...o }) => o)(finds().pop() || {}));
+    const pick = (k, v) => { sel(k).value = v; sel(k).dispatchEvent(new Event('change', { bubbles: true })); };
+    const type = v => { $('#walls-q').value = v; $('#walls-q').dispatchEvent(new Event('input', { bubbles: true })); };
+    const st0 = x => { S.walls = { pro: 1, busy: 0, seq: 0, err: '', cur: -1, setting: -1, saved: 0, src: '', engine: 1, wait: '', dir: '', items: [], ...x }; updateWalls(); };
+    try {
+      showTab('walls'); WALL_TAB = null; st0(); go('we');
+      ok(!WALL_STEAM && $$('#walls-f select').map(s => s.dataset.k).join() === 'genre,type' && $('#walls-note').textContent === t('walls.engine.note'), 'the search over Steam shows before it is live');
+      $('#walls-q-bar').requestSubmit(); ok(last() === JSON.stringify({ src: 'we', q: '', genre: '', type: '', where: 'mine' }), 'not only the downloaded ones: ' + last());
+      sent.length = 0; WALL_STEAM = true; WALL_TAB = null; st0();
+      ok($$('#walls-f select').map(s => s.dataset.k).join() === 'cat,res,sort' && $('#walls-q').placeholder === t('walls.q.wh'), 'wallhaven: ' + $$('#walls-f select').map(s => s.dataset.k));
+      for (const src of ['wh', 'we', 'pc']) { go(src); $$('#walls-f select').forEach(s => ok(s.getAttribute('aria-label') && [...s.options].every(o => o.text && !o.text.startsWith('walls.')), 'no text: ' + src + ' ' + s.dataset.k)); }
+      go('wh'); type(' forest '); ok(!finds().length, 'typing alone searches');
+      $('#walls-q-bar').requestSubmit(); ok(last() === JSON.stringify({ src: 'wh', q: 'forest', cat: '', res: '', sort: '' }), 'Enter: ' + last());
+      pick('res', '2160'); ok(finds().length === 1 && WALL_Q.again, 'a second search while one runs');
+      st0({ src: 'wh' }); ok(finds().length === 2 && finds()[1].res === '2160' && !WALL_Q.again, 'the list changed meanwhile was forgotten');
+      st0({ src: 'wh', err: 'none' }); ok(st() === t('walls.err.nofind'), 'nothing found with filters: ' + st());
+      $('#walls-more').click(); ok(sent.some(o => o.cmd === 'wall_more' && o.q === 'forest' && o.res === '2160'), 'More left the filters out');
+      st0(); go('we'); ok($('#walls-q').value === '' && $$('#walls-f select').map(s => s.dataset.k).join() === 'where,genre,type,res', 'Wallpaper Engine: ' + $('#walls-q').value + $$('#walls-f select').map(s => s.dataset.k));
+      pick('genre', 'Pixel art'); st0({ src: 'we' });
+      pick('where', 'mine'); ok(last() === JSON.stringify({ src: 'we', q: '', where: 'mine', genre: 'Pixel art', type: '' }) && !sel('res') && sel('genre').value === 'Pixel art' && document.activeElement === sel('where') && $('#walls-note').textContent === t('walls.engine.note'), 'downloaded only: ' + last());
+      go('wh'); ok($('#walls-q').value === ' forest ' && sel('res').value === '2160', 'a tab forgot its own');
+      go('we'); const it = { src: 'we', name: 'Rain', w: 0, h: 0, thumb: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' };
+      st0({ seq: 5, items: [{ ...it, sub: 1 }, { ...it, sub: 0 }] });
+      const T = $$('#walls-grid .wall'); ok(T[0].querySelector('i')?.textContent === 'Steam' && T[0].title === t('walls.get', 'Rain') && !T[1].querySelector('i') && T[1].getAttribute('aria-label') === t('walls.set', 'Rain'), 'not told from a downloaded one');
+      st0({ seq: 5, wait: 'Rain', items: [{ ...it, sub: 1 }] }); ok(st() === t('walls.wait', 'Rain') && !$('#walls-grid .wall').disabled && !$('#walls-find').disabled, 'waiting for Steam: ' + st());
+      for (const e of ['search', 'steam']) { st0({ src: 'we', err: e }); ok(st() === t('walls.err.' + e) && !st().startsWith('walls.') && $('#walls-status').classList.contains('bad'), e + ': ' + st()); }
+    } finally { S.walls = was; WALL_TAB = null; localStorage.removeItem('wallTab'); Object.assign(WALL_Q, { wh: { q: '' }, we: { q: '' }, pc: { q: '' }, again: false }); WALL_STEAM = false; updateWalls(); showTab('home'); }
   });
 
   test('Discord status: off until switched on, and it says what Discord shows', () => {

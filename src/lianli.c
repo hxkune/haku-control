@@ -260,7 +260,22 @@ static DWORD ll_wait(DWORD now, DWORD due, DWORD beat, int open) {   // ms to wa
     DWORD left = due - now, old = now - beat;
     return !open ? left : old >= LL_BEAT ? 0 : left < LL_BEAT - old ? left : LL_BEAT - old;
 }
-// a fan that sped up with its duty left alone for 10 s: the group ran on its own for a moment
+// A group's record now and then comes with fewer fans than it has, or none, for a reply or two (report 34707b7981:
+// each time its speed was left out of that cycle, and the group sped up on its own). What was last read whole counts
+// for LL_HOLD more; only the fans the short record has give their rpm and duty. 1: held
+#define LL_HOLD 10000
+typedef struct { ll_dev v; DWORD at; } ll_kept;
+static int ll_steady(ll_kept *k, ll_dev *v, DWORD now) {
+    int less = v->n < k->v.n || v->type != k->v.type || (k->v.model && !v->model);
+    if (!less || memcmp(v->master, k->v.master, 6) || now - k->at >= LL_HOLD) { k->v = *v; k->at = now; return 0; }
+    ll_dev t = k->v;
+    for (int f = 0; f < v->n; f++) { t.rpm[f] = v->rpm[f]; t.duty[f] = v->duty[f]; }
+    *v = t;
+    return 1;
+}
+// a loop not taken is tried again after a minute, then 2, 4... up to 32: frame by frame is slow and fills the radio
+static DWORD ll_loop_wait(int given_up) { return 60000u << (given_up < 6 ? given_up - 1 : 5); }
+// a fan that sped up with its speed left alone for 10 s: the group ran on its own for a moment
 static int ll_surged(int was, int rpm, DWORD steady_ms) { return steady_ms >= 10000 && was > 0 && rpm > was + was / 4 + 100; }
 static void ll_beat(BYTE *pl, const BYTE *master) {
     memset(pl, 0, 240); pl[0] = 0x12; pl[1] = 0x14; memcpy(pl + 8, master, 6); memset(pl + 14, 0x14, 50);
@@ -355,7 +370,7 @@ static int nsent;
 // board's sync did not go 1 off (asked on), 2 back on (given up), after 10 asks: the window says so
 static struct { BYTE mac[6]; int on, todo, tries, synced, stries, sfail; BYTE rgb[LL_LEDS * 3], fx[4]; DWORD at;
     BYTE *raw; int rn, rf; float rs;   // a loop not packed yet (lo_loop)
-    int loop, noloop; } L[LL_GROUPS];   // loop: it plays the loop, not rgb; noloop: the group did not take one
+    int loop, noloop; DWORD noat; } L[LL_GROUPS];   // loop: it plays the loop, not rgb; noloop: times the group did not take one, the last at noat
 static struct { BYTE mac[6], t[11], fx[4], z[LL_ZMAX]; int zn; } P[LL_GROUPS];   // each slot's loop packed, this thread's own
 static HANDLE rgb_ev;
 // a group being bound (ll_bind, from the window; one at a time): st 1 asked, 2 sent (tries rounds so far), 3 bound,
@@ -513,13 +528,13 @@ static void lights(const ll_dev *d, int n, int check) {
         }
         EnterCriticalSection(&cs);
         BYTE *raw = L[k].raw; int rn = L[k].rn, rf = L[k].rf; float rs = L[k].rs; L[k].raw = NULL;
-        int loop = L[k].loop && !L[k].noloop && !todo;
+        int want = L[k].loop && !todo, loop = want && (!L[k].noloop || now - L[k].noat >= ll_loop_wait(L[k].noloop));
         LeaveCriticalSection(&cs);
         if (raw) {
             int shown = 0; memcpy(P[k].mac, d[i].mac, 6);
-            P[k].zn = loop ? ll_fit(P[k].z, P[k].t, &d[i], raw, rn, rf, rs, leds, &shown) : 0;
+            P[k].zn = want ? ll_fit(P[k].z, P[k].t, &d[i], raw, rn, rf, rs, leds, &shown) : 0;
             if (P[k].zn) ll_id(P[k].z, P[k].zn, P[k].t, P[k].fx);
-            if (loop) logf_(P[k].zn ? "lianli: %02x:%02x:%02x:%02x:%02x:%02x loop of %.1f s, %d of %d frames, %d bytes" : "lianli: %02x:%02x:%02x:%02x:%02x:%02x a loop of %.1f s does not fit (%d of %d frames, %d bytes): frame by frame",
+            if (want) logf_(P[k].zn ? "lianli: %02x:%02x:%02x:%02x:%02x:%02x loop of %.1f s, %d of %d frames, %d bytes" : "lianli: %02x:%02x:%02x:%02x:%02x:%02x a loop of %.1f s does not fit (%d of %d frames, %d bytes): frame by frame",
                             d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5], rs, shown, rf, P[k].zn);
             free(raw);
         }
@@ -528,11 +543,13 @@ static void lights(const ll_dev *d, int n, int check) {
         if (!fr) continue;
         if (loop) { memcpy(fx, P[k].fx, 4); ll_pkt(pl[0], &d[i], T.master, P[k].z, P[k].zn, P[k].t, fx, 0, fr); }
         int again = !memcmp(fx, was, 4);
+        if (again && loop && !memcmp(d[i].fx, fx, 4)) { EnterCriticalSection(&cs); L[k].noloop = 0; LeaveCriticalSection(&cs); }   // it plays
         if (again && !(check && memcmp(d[i].fx, fx, 4) && now - at >= 2000)) continue;
         if (again && tries >= 5) continue;
         if (again && ++tries == 5) {
-            logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x does not take the %s", d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5], loop ? "loop: frame by frame from now on" : "colours");
-            if (loop) { EnterCriticalSection(&cs); L[k].noloop = 1; LeaveCriticalSection(&cs); continue; }
+            logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x does not take the %s (sent %02x%02x%02x%02x, it shows %02x%02x%02x%02x)", d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5],
+                  loop ? "loop: frame by frame for now" : "colours", fx[0], fx[1], fx[2], fx[3], d[i].fx[0], d[i].fx[1], d[i].fx[2], d[i].fx[3]);
+            if (loop) { EnterCriticalSection(&cs); L[k].noloop++; L[k].noat = now; LeaveCriticalSection(&cs); continue; }
         }
         if (!keep_alive()) return;   // a loop's upload takes over half a second; not in the middle of one
         for (int r = 0; r < 4; r++) { if (!tx_send(d[i].ch, d[i].rx, pl[0])) return; Sleep(20); }   // the header 4 times, as L-Connect does
@@ -646,13 +663,14 @@ static void dump(const BYTE *r, int len, int pages, int n) {
 
 // each reply: a set group's fan that sped up by itself goes to the log (20 a run), so a report shows whether it still does
 static void surges(const ll_dev *d, int n) {
-    static struct { BYTE mac[6]; int duty[4], rpm[4]; DWORD at; } R[LL_GROUPS]; static int nr, told;
+    static struct { BYTE mac[6]; int want, rpm[4]; DWORD at; } R[LL_GROUPS]; static int nr, told;
     DWORD now = GetTickCount();
     for (int i = 0; i < n; i++) {
         const ll_dev *v = &d[i]; int k = 0;
         while (k < nr && memcmp(R[k].mac, v->mac, 6)) k++;
         if (k == nr) { if (nr == LL_GROUPS) continue; memcpy(R[nr++].mac, v->mac, 6); }
-        if (!T.w || !ll_want(v) || memcmp(R[k].duty, v->duty, sizeof(v->duty))) { memcpy(R[k].duty, v->duty, sizeof(v->duty)); R[k].at = now; }
+        int want = ll_want(v);   // not the duty it reports: a group on its own reports its own
+        if (!T.w || !want || want != R[k].want) { R[k].want = want; R[k].at = now; }
         for (int f = 0; f < v->n; f++) if (told < 20 && ll_surged(R[k].rpm[f], v->rpm[f], now - R[k].at)) {
             told++;
             logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x fan %d sped up by itself, %d to %d rpm at duty %d (clock at most %lu ms apart)", v->mac[0], v->mac[1], v->mac[2], v->mac[3], v->mac[4], v->mac[5], f + 1, R[k].rpm[f], v->rpm[f], v->duty[f], T.gap);
@@ -682,6 +700,15 @@ static int poll(WINUSB_INTERFACE_HANDLE w, int *pages) {
     }
     if (n >= 0) zero_was = z;
     if (n < 0) return 0;
+    static ll_kept kept[LL_GROUPS]; static int nkept, told;
+    for (int i = 0; i < n; i++) {
+        int k = 0, had = d[i].n;
+        while (k < nkept && memcmp(kept[k].v.mac, d[i].mac, 6)) k++;
+        if (k == nkept) { if (nkept < LL_GROUPS) { kept[nkept].v = d[i]; kept[nkept++].at = GetTickCount(); } continue; }
+        if (!ll_steady(&kept[k], &d[i], GetTickCount()) || told >= 20) continue;
+        logf_("lianli: %02x:%02x:%02x:%02x:%02x:%02x named %d of its %d fans this time: kept as it was", d[i].mac[0], d[i].mac[1], d[i].mac[2], d[i].mac[3], d[i].mac[4], d[i].mac[5], had, d[i].n);
+        if (told++ < 5) dump(r, len, *pages, n);
+    }
     *pages = rep > 10 ? (rep + 9) / 10 > 26 ? 26 : (rep + 9) / 10 : 1;
     static int left_out;   // logged on each change, not each second
     int lo = dongle_of(m, T.w ? T.master : NULL, S.master);   // S.master: written by this thread only
@@ -1008,6 +1035,21 @@ int main(void) {
         assert(worst < 1000 && ll_wait(100, 1000, 0, 0) == 900);
     }
     assert(ll_surged(667, 1500, 10000) && !ll_surged(667, 1500, 9999) && !ll_surged(667, 740, 60000) && !ll_surged(0, 700, 60000));
+    // a record that names fewer fans for a moment: the group stays as it was for 10 s, then what it says counts
+    {
+        ll_dev whole = { { 1, 2, 3, 4, 5, 6 }, { 9 }, 8, 2, 0, 3, { 670, 660, 665 }, { 77, 77, 77 }, 27 }, v = whole;
+        ll_kept k = { whole, 0xFFFFFF00u };   // over the tick count's wrap
+        v.n = 0; v.model = 0; v.rx = 0; memset(v.rpm, 0, sizeof(v.rpm));
+        assert(ll_steady(&k, &v, 700) == 1 && v.n == 3 && v.rx == 2 && v.model == 27 && v.rpm[0] == 670 && ll_addr_ok(&v));
+        v = whole; v.n = 1; v.rpm[0] = 900; v.rpm[1] = 0;
+        assert(ll_steady(&k, &v, 800) == 1 && v.n == 3 && v.rpm[0] == 900 && v.rpm[1] == 660);
+        v = whole; v.type = 5; assert(ll_steady(&k, &v, 900) == 1 && v.type == 0);
+        v = whole; memset(v.master, 0, 6); v.n = 0; { ll_kept c = k; assert(!ll_steady(&c, &v, 900) && v.n == 0); }   // lost its pairing: seen at once
+        v = whole; v.rpm[0] = 700; assert(!ll_steady(&k, &v, 5000) && k.at == 5000 && k.v.rpm[0] == 700);
+        v = whole; v.n = 2; assert(ll_steady(&k, &v, 14999) == 1); v = whole; v.n = 2; assert(!ll_steady(&k, &v, 15000) && v.n == 2);   // a fan taken off
+        v = whole; assert(!ll_steady(&k, &v, 15001) && v.n == 3);   // more fans: at once
+    }
+    assert(ll_loop_wait(1) == 60000 && ll_loop_wait(2) == 120000 && ll_loop_wait(6) == 1920000 && ll_loop_wait(50) == 1920000);
     memset(pl, 0xAA, 240); ll_beat(pl, dongle);
     assert(pl[0] == 0x12 && pl[1] == 0x14 && !memcmp(pl + 8, dongle, 6));
     for (int i = 2; i < 8; i++) assert(!pl[i]);

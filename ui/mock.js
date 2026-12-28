@@ -50,9 +50,10 @@ window.chrome = { webview: {
     if (/^wall_/.test(o.cmd)) { const W = STATE.walls; if (/find|more|set|restore/.test(o.cmd)) W.src = o.src || ''; const hues = [0, 210, 280, 330, 190, 20];
       const pic = (h, k) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(${h},80%,${30 + k * 4}%)"/><stop offset="1" stop-color="hsl(${(h + 40) % 360},70%,12%)"/></linearGradient></defs><rect width="16" height="9" fill="url(#g)"/></svg>`);
       if (o.cmd === 'wall_find' || o.cmd === 'wall_more') { W.busy = 1; setTimeout(() => { W.busy = 0; W.seq++; W.err = '';
-        W.items = W.items.filter(it => it.src !== o.src).concat(hues.map((h, k) => ({ src: o.src, name: { wh: 'wallhaven ' + (W.seq * 10 + k), we: 'Neon rain ' + (W.seq * 10 + k) + ' [4K, customizable]', pc: 'IMG_' + (2400 + W.seq * 10 + k) + '.jpg' }[o.src], w: 2560, h: 1440, thumb: pic((h + W.seq * 25) % 360, k) })));
+        W.items = W.items.filter(it => it.src !== o.src).concat(hues.map((h, k) => ({ src: o.src, sub: o.src === 'we' && !o.where && k % 3 ? 1 : 0, name: { wh: 'wallhaven ' + (W.seq * 10 + k), we: 'Neon rain ' + (W.seq * 10 + k) + ' [4K, customizable]', pc: 'IMG_' + (2400 + W.seq * 10 + k) + '.jpg' }[o.src], w: 2560, h: 1440, thumb: pic((h + W.seq * 25) % 360, k) })));
         W.cur = -1; emit(STATE); }, 600); }
-      if (o.cmd === 'wall_set' && o.k >= 0 && o.k < W.items.length) { W.busy = 2; W.setting = o.k; setTimeout(() => { W.busy = 0; W.cur = o.k; W.setting = -1; W.saved = 1; emit(STATE); }, 500); }
+      if (o.cmd === 'wall_set' && W.items[o.k]?.sub) W.wait = W.items[o.k].name;   // one of the Workshop's not on this PC
+      else if (o.cmd === 'wall_set' && o.k >= 0 && o.k < W.items.length) { W.wait = ''; W.busy = 2; W.setting = o.k; setTimeout(() => { W.busy = 0; W.cur = o.k; W.setting = -1; W.saved = 1; emit(STATE); }, 500); }
       if (o.cmd === 'wall_restore' && W.saved) { W.busy = 2; setTimeout(() => { W.busy = 0; W.cur = -1; emit(STATE); }, 400); }
       if (o.cmd === 'wall_dir') W.dir = 'D:\Pictures\Wallpapers';
       if (o.cmd === 'wall_dir_clear') W.dir = '';
