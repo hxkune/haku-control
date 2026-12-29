@@ -136,6 +136,8 @@ int  orgbapp_exe(wchar_t *out, int running);
 int  orgbapp_auto(void);
 int  orgbapp_ensure(int (*answers)(void));   // 1: the SDK server answers (started if needed)
 void orgbapp_add_new(const orgb_ctl *c, int n);
+#define AURA_ONBOARD (1u << 16)
+void aura_direct(const char *loc, unsigned mask);   // drv_aura.c: an ASUS board's own LEDs (AURA_ONBOARD) and headers (bit 0: the first) show the PC's colours
 void lianli_removed(const char *host);   // lianli.c: a group removed by hand, not added by itself again
 void orgbapp_removed(const char *name);
 int  orgbapp_json(char *out, int cap);

@@ -52,10 +52,14 @@ rem the memory sticks' ENE controllers on a simulated SMBus (PawnIO is not loade
 call :one ene      /DENE_TEST src\dev_ene.c
 rem the Mystic Light board table and its per-LED packet (no HID device is opened)
 call :one msi      /DMSI_TEST src\dev_msi.c setupapi.lib hid.lib
+rem an ASUS board's effect channels against a made-up controller (no HID device is opened)
+call :one aura     tools\sim\aura_test.c setupapi.lib hid.lib
 rem the HyperX ids, the Alloy Origins key layout and every report (no HID device is opened)
 call :one hyperx   /DHYPERX_TEST src\drv_hyperx.c setupapi.lib hid.lib
 rem the tray icon's clicks: which goes to the panel, the window, nothing (the shell and the panel itself are not run)
 call :one tray     tools\sim\tray_test.c
+rem haku's copy of OpenRGB replaced by a newer one, in folders under %TEMP%: nothing is downloaded, no real OpenRGB is run
+call :one orgbapp  tools\sim\orgbapp_test.c user32.lib shell32.lib advapi32.lib
 rem the folder for files run with admin rights, and a program started without them
 call :one safetmp  tools\sim\safetmp_test.c advapi32.lib
 rem "Invite friends" (the paid build only) against a scripted site: nothing leaves the PC

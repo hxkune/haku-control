@@ -7,7 +7,8 @@
 //    ([openrgb] removed), not twice. [openrgb] auto=0 turns starting and adding off;
 //  - set up from the PC page: OpenRGB's portable zip from its official release on Codeberg, checked against the
 //    size and SHA-256 below (OpenRGB.exe is not signed), unpacked with Windows' own tar.exe into
-//    %ProgramFiles%\haku-control-openrgb (%LOCALAPPDATA%\haku-control\OpenRGB when this app has no admin rights);
+//    %ProgramFiles%\haku-control-openrgb (%LOCALAPPDATA%\haku-control\OpenRGB when this app has no admin rights),
+//    a folder per version: haku's copy of another version is replaced while it runs, a user's own never;
 //  - with admin rights only from a folder that needs them to change (Program Files): a copy anywhere else could be
 //    swapped by any program, so it is started without them and drives what needs none.
 #include "devices.h"
@@ -17,20 +18,28 @@
 #include <shlobj.h>
 #include <stdlib.h>
 
-#define ORGB_ZIP_URL  L"https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.0/OpenRGB_1.0_Windows_64_81bbe18.zip"
-#define ORGB_ZIP_SIZE 22012179LL
-#define ORGB_ZIP_SHA  "182a52a3c97c4c4ae52c80286b4260c9666c51c3447dbc416ee8945f66192e90"
+// the version haku sets up (tools\release.ps1 says when OpenRGB has a newer one; the 'orgb.none' texts name it too)
+#define ORGB_VER      "1.1"
+#ifndef ORGB_ZIP_SHA   // (the test has a zip of its own)
+#define ORGB_ZIP_URL  L"https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1/OpenRGB_1.1_Windows_64_8e16de2.zip"
+#define ORGB_ZIP_SIZE 22019605LL
+#define ORGB_ZIP_SHA  "63291726c6fc84eb479ef2ee752e97e1187f6ce9c49fd27eee40ded588a8172a"
+#endif
 
 enum { SU_IDLE, SU_DOWNLOAD, SU_VERIFY, SU_UNPACK, SU_DONE, SU_ERROR };
 static SRWLOCK lk = SRWLOCK_INIT;
 static HANDLE job;                 // OpenRGB started here
-static volatile LONG su_stage, su_pct;
+static volatile LONG su_stage, su_pct, su_busy;
+static volatile LONG starting;     // one start at a time (the PC page's check, devices connecting, a copy replaced)
 static char su_err[16];
 
 static int exists(const wchar_t *p) { return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
 
 #define OLD_DIR L"%LOCALAPPDATA%\\" APP_ID L"\\OpenRGB"   // where haku's setup put it up to 0.4.63
-static void own_dir(wchar_t *out) { ExpandEnvironmentStringsW(tmp_elevated() ? L"%ProgramFiles%\\" APP_ID L"-openrgb" : OLD_DIR, out, MAX_PATH); }
+#define NEW_DIR L"%ProgramFiles%\\" APP_ID L"-openrgb"
+#define IN_ZIP  L"\\OpenRGB Windows 64-bit"
+#define OWN_EXE L"\\" ORGB_VER IN_ZIP L"\\OpenRGB.exe"     // in own_dir
+static void own_dir(wchar_t *out) { ExpandEnvironmentStringsW(tmp_elevated() ? NEW_DIR : OLD_DIR, out, MAX_PATH); }
 
 // p (a full path) is inside the folder env names
 static int under(const wchar_t *p, const wchar_t *env) {
@@ -63,8 +72,8 @@ int orgbapp_exe(wchar_t *out, int running) {
     const char *p = cfg_get("openrgb", "path", "");
     if (*p) { MultiByteToWideChar(CP_UTF8, 0, p, -1, out, MAX_PATH); if (exists(out)) return 1; }
     wchar_t d[MAX_PATH]; own_dir(d);
-    swprintf(out, MAX_PATH, L"%s\\OpenRGB Windows 64-bit\\OpenRGB.exe", d);
-    if (exists(out)) return 1;
+    static const wchar_t *const OWN[] = { OWN_EXE, IN_ZIP L"\\OpenRGB.exe" };   // the second: 1.0, up to haku 0.4.118
+    for (int i = 0; i < 2; i++) { swprintf(out, MAX_PATH, L"%s%s", d, OWN[i]); if (exists(out)) return 1; }
     static const wchar_t *const USUAL[] = { L"%ProgramFiles%\\OpenRGB\\OpenRGB.exe", L"%LOCALAPPDATA%\\Programs\\OpenRGB\\OpenRGB.exe",
                                              L"%ProgramFiles(x86)%\\OpenRGB\\OpenRGB.exe" };
     for (int i = 0; i < 3; i++) { ExpandEnvironmentStringsW(USUAL[i], out, MAX_PATH); if (exists(out)) return 1; }
@@ -93,15 +102,22 @@ static int ensure_run(int (*answers)(void));
 int orgbapp_ensure(int (*answers)(void)) {
     if (answers()) return 1;
     if (!orgbapp_auto()) return 0;
-    static volatile LONG busy;   // one start at a time (the PC page's check, devices connecting): the others wait for it
-    if (InterlockedCompareExchange(&busy, 1, 0)) {
-        for (int i = 0; i < 40 && busy; i++) Sleep(1000);
+    if (InterlockedCompareExchange(&starting, 1, 0)) {   // the others wait for it
+        for (int i = 0; i < 40 && starting; i++) Sleep(1000);
         return answers();
     }
     int r = ensure_run(answers);
-    InterlockedExchange(&busy, 0);
+    InterlockedExchange(&starting, 0);
     return r;
 }
+
+// exe has to run without this app's admin rights: any program could have changed it
+static int limited(const wchar_t *exe) {
+    return tmp_elevated() && !under(exe, L"%ProgramFiles%") && !under(exe, L"%ProgramFiles(x86)%") && !under(exe, L"%ProgramW6432%");
+}
+
+static unsigned __stdcall renew(void *old);
+static int (*renew_answers)(void);
 
 static int ensure_run(int (*answers)(void)) {
     wchar_t exe[MAX_PATH], run[MAX_PATH];
@@ -113,12 +129,14 @@ static int ensure_run(int (*answers)(void)) {
     if (!orgbapp_exe(exe, 1)) return 0;
     wcscpy_s(run, MAX_PATH, exe);
     if (!GetFullPathNameW(run, MAX_PATH, exe, NULL)) return 0;   // no ".." past the checks below
-    int lim = tmp_elevated() && !under(exe, L"%ProgramFiles%") && !under(exe, L"%ProgramFiles(x86)%") && !under(exe, L"%ProgramW6432%");
-    static volatile LONG moved;
-    if (lim && under(exe, OLD_DIR) && !InterlockedExchange(&moved, 1)) {   // once a run; failing that, it runs limited
-        logf_("openrgb: haku's copy is in a folder any program can change; setting it up again in Program Files");
-        orgbapp_setup();   // starts it when done
-        return 0;
+    int lim = limited(exe);
+    // haku's own copy of another version, or where any program can change it: it lights now, a new one takes its place
+    // once downloaded. Asked for once a run (one thread at a time is here)
+    static wchar_t old[MAX_PATH]; size_t n = wcslen(exe), t = wcslen(OWN_EXE);
+    if (!*old && (under(exe, OLD_DIR) || under(exe, NEW_DIR)) && (n <= t || _wcsicmp(exe + n - t, OWN_EXE) || lim)) {
+        wcscpy_s(old, MAX_PATH, exe); renew_answers = answers;
+        HANDLE h = (HANDLE)_beginthreadex(NULL, 0, renew, old, 0, NULL);
+        if (h) CloseHandle(h);
     }
     AcquireSRWLockExclusive(&lk);
     if (!job) {
@@ -215,29 +233,44 @@ void orgbapp_add_new(const orgb_ctl *c, int n) {
 }
 
 // ---- setup
-static void su_fail(const char *why) {
+// quiet: a copy that works is still there, so the page has nothing to ask of the user
+static int su_fail(const char *why, int quiet) {
     AcquireSRWLockExclusive(&lk); snprintf(su_err, sizeof(su_err), "%s", why); ReleaseSRWLockExclusive(&lk);
-    InterlockedExchange(&su_stage, SU_ERROR);
+    InterlockedExchange(&su_stage, quiet ? SU_IDLE : SU_ERROR);
     logf_("openrgb setup: %s", why);
     ui_refresh();
+    return 0;
 }
 static void su_set(int s) { InterlockedExchange(&su_stage, s); InterlockedExchange(&su_pct, 0); ui_refresh(); }
 
-static unsigned __stdcall setup_run(void *arg) {
-    (void)arg;
+// The copy at old, now replaced: its folder goes, when it is in the folder of the new one (the other, %LOCALAPPDATA%, is
+// not for a program with admin rights to delete in: what is there may be a link to somewhere else)
+static void drop_old(const wchar_t *old) {
+    wchar_t root[MAX_PATH], d[MAX_PATH + 1] = L""; own_dir(root);   // d: ended by two zeros
+    size_t r = wcslen(root), l = wcslen(old), e = wcslen(IN_ZIP L"\\OpenRGB.exe");
+    if (l < r + e || _wcsnicmp(old, root, r) || old[r] != L'\\' || _wcsicmp(old + l - e, IN_ZIP L"\\OpenRGB.exe")) return;
+    memcpy(d, old, (l - wcslen(L"\\OpenRGB.exe")) * sizeof(wchar_t));
+    SHFILEOPSTRUCTW op = { 0 }; op.wFunc = FO_DELETE; op.pFrom = d; op.fFlags = FOF_NO_UI;
+    for (int i = 0; i < 5 && exists(d); i++) { Sleep(1000); SHFileOperationW(&op); }   // just closed: its files are held a moment longer
+    logf_("openrgb setup: the copy before it %s", exists(d) ? "could not be deleted" : "is deleted");
+    if (l > r + e) { d[l - e] = 0; RemoveDirectoryW(d); }   // its version's folder, when that is empty now
+}
+
+// Downloads, checks and unpacks ORGB_VER. quiet: see su_fail. 1: it is there, 0: it cannot be, -1: the download failed
+static int setup_do(int quiet) {
     wchar_t dir[MAX_PATH], zip[MAX_PATH], exe[MAX_PATH];
-    own_dir(dir);
+    own_dir(dir); wcscat_s(dir, MAX_PATH, L"\\" ORGB_VER);
     SHCreateDirectoryExW(NULL, dir, NULL);
     swprintf(zip, MAX_PATH, L"%s\\OpenRGB.zip", dir);
     su_set(SU_DOWNLOAD);
-    logf_("openrgb setup: downloading OpenRGB 1.0");
-    if (!https_download(ORGB_ZIP_URL, zip, ORGB_ZIP_SIZE, &su_pct)) { DeleteFileW(zip); su_fail("download"); return 0; }
+    logf_("openrgb setup: downloading OpenRGB " ORGB_VER);
+    if (!https_download(ORGB_ZIP_URL, zip, ORGB_ZIP_SIZE, &su_pct)) { DeleteFileW(zip); su_fail("download", quiet); return -1; }
     su_set(SU_VERIFY);
     WIN32_FILE_ATTRIBUTE_DATA fa; char hex[65] = "";
     long long size = GetFileAttributesExW(zip, GetFileExInfoStandard, &fa) ? ((long long)fa.nFileSizeHigh << 32 | fa.nFileSizeLow) : -1;
     if (size != ORGB_ZIP_SIZE || !sha256_hex(zip, hex) || strcmp(hex, ORGB_ZIP_SHA)) {
-        logf_("openrgb setup: the download is not OpenRGB 1.0's zip (%lld bytes, sha256 %s)", size, hex);
-        DeleteFileW(zip); su_fail("verify"); return 0;
+        logf_("openrgb setup: the download is not OpenRGB " ORGB_VER "'s zip (%lld bytes, sha256 %s)", size, hex);
+        DeleteFileW(zip); return su_fail("verify", quiet);
     }
     su_set(SU_UNPACK);
     wchar_t tar[MAX_PATH], cmd[MAX_PATH * 3];
@@ -249,23 +282,53 @@ static unsigned __stdcall setup_run(void *arg) {
         CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
     }
     DeleteFileW(zip);
-    swprintf(exe, MAX_PATH, L"%s\\OpenRGB Windows 64-bit\\OpenRGB.exe", dir);
-    if (code || !exists(exe)) { logf_("openrgb setup: unpacking ended with %lu", code); su_fail("unpack"); return 0; }
+    swprintf(exe, MAX_PATH, L"%s" IN_ZIP L"\\OpenRGB.exe", dir);
+    if (code || !exists(exe)) { logf_("openrgb setup: unpacking ended with %lu", code); return su_fail("unpack", quiet); }
     char u[MAX_PATH * 3]; WideCharToMultiByte(CP_UTF8, 0, exe, -1, u, sizeof(u), NULL, NULL);
     cfg_set_and_save("openrgb", "path", u);
     if (!cfg_get("openrgb", "auto", NULL)) cfg_set_and_save("openrgb", "auto", "1");
-    logf_("openrgb setup: OpenRGB 1.0 is in %ls", dir);
+    logf_("openrgb setup: OpenRGB " ORGB_VER " is in %ls", dir);
     su_set(SU_DONE);
-    orgb_check_start();   // start it, see what it finds, add it
+    return 1;
+}
+static int setup_run(int quiet) {
+    if (InterlockedCompareExchange(&su_busy, 1, 0)) return 0;
+    int r = setup_do(quiet);
+    InterlockedExchange(&su_busy, 0);
+    return r;
+}
+
+// haku's copy at old replaced by ORGB_VER, once that is on this PC: no internet yet (Wi-Fi joins after the sign-in) is
+// asked again for half an hour, then at the next start. Its devices blink once, as after OpenRGB's own restart
+static unsigned __stdcall renew(void *old) {
+    logf_("openrgb: haku's own copy (%ls) will be replaced by OpenRGB " ORGB_VER, (wchar_t *)old);
+    int r;
+    for (DWORD wait = 60000; (r = setup_run(1)) < 0 && wait < 32 * 60000; wait *= 2) Sleep(wait);
+    if (r <= 0) return 0;
+    while (InterlockedCompareExchange(&starting, 1, 0)) Sleep(200);
+    AcquireSRWLockExclusive(&lk);
+    int ran = job != NULL;
+    if (job) { CloseHandle(job); job = NULL; }
+    ReleaseSRWLockExclusive(&lk);
+    if (ran) Sleep(1000);
+    drop_old(old);
+    InterlockedExchange(&starting, 0);
+    if (ran) orgbapp_ensure(renew_answers);
+    orgb_check_start();
+    return 0;
+}
+
+static unsigned __stdcall setup_thread(void *arg) {
+    (void)arg;
+    if (setup_run(0) > 0) orgb_check_start();   // start it, see what it finds, add it
     return 0;
 }
 
 void orgbapp_setup(void) {
-    LONG s = su_stage;
-    if (s == SU_DOWNLOAD || s == SU_VERIFY || s == SU_UNPACK) return;
+    if (su_busy) return;
     su_set(SU_DOWNLOAD);
-    HANDLE h = (HANDLE)_beginthreadex(NULL, 0, setup_run, NULL, 0, NULL);
-    if (h) CloseHandle(h); else su_fail("thread");
+    HANDLE h = (HANDLE)_beginthreadex(NULL, 0, setup_thread, NULL, 0, NULL);
+    if (h) CloseHandle(h); else su_fail("thread", 0);
 }
 
 // "exe":1,"auto":1,"ours":0,"setup":0,"pct":0,"err":""

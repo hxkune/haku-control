@@ -28,7 +28,7 @@ Every fake prints what it receives (frames per second, a sample colour), so a de
              (the real address comes from %PROGRAMDATA%; --gg-old answers 404 to /supports_multiple_game_events)
     Logitech: not here, see fake_logiled.c (a stand-in for G HUB's LED library)
 """
-import json, os, socket, struct, sys, threading, time
+import json, os, select, socket, struct, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOCK = threading.Lock()
@@ -117,7 +117,7 @@ def mdns_responder(services):
                 s.sendto(pkt, addr)
                 log('mdns', f'answered {label.decode()} to {addr}')
 
-# ------------------------------------------------------------------ OpenRGB SDK (protocol 0)
+# ------------------------------------------------------------------ OpenRGB SDK (protocols 0 to 3, answering as OpenRGB 1.0)
 def orgb_str(s):
     b = s.encode() + b'\0'
     return struct.pack('<H', len(b)) + b
@@ -125,16 +125,29 @@ def orgb_str(s):
 # modes: (name, colour mode: 1 per LED, 2 mode specific, 0 none; colours); zones: (name, LEDs, matrix, resizable)
 MODES = [('Direct', 1, 0), ('Static', 1, 1), ('Breathing', 1, 2)]
 class orgb_controller:
-    """A controller; its active mode follows UPDATEMODE (unless stuck), and the commands it gets are counted."""
-    def __init__(self, name, ctype, nleds, matrix, modes=MODES, active=1, loc='HID: fake', zones=None):
-        self.name, self.ctype, self.modes, self.active, self.loc = name, ctype, modes, active, loc
+    """A controller; its active mode follows UPDATEMODE (unless stuck), and the commands it gets are counted.
+    bright: its modes' least and most brightness. direct: the zones that show the frames; flashed: frames for another one."""
+    def __init__(self, name, ctype, nleds, matrix, modes=MODES, active=1, loc='HID: fake', zones=None, bright=(0, 0)):
+        self.name, self.ctype, self.modes, self.active, self.loc, self.bright = name, ctype, modes, active, loc, bright
         self.zones = zones or [('Main', nleds - 4, matrix, False), ('Logo', 4, None, False)]
-        self.stuck, self.counts, self.last, self.slow = False, {}, 0, 0
-    def data(self):
-        body = struct.pack('<i', self.ctype) + orgb_str(self.name) + orgb_str('fake device') + orgb_str('1.0') + orgb_str('SN1') + orgb_str(self.loc)
+        self.stuck, self.counts, self.last, self.slow, self.direct, self.flashed = False, {}, 0, 0, set(), 0
+    def mode(self, i, proto):   # protocol 3 added the brightness: least and most, then the one set
+        (mname, cm, ncol), (lo, hi) = self.modes[i], self.bright
+        b, now = (struct.pack('<II', lo, hi), struct.pack('<I', hi)) if proto >= 3 else (b'', b'')
+        return orgb_str(mname) + struct.pack('<iIII', i, 0, 0, 0) + b + struct.pack('<III', min(ncol, 1), ncol, 0) + now + struct.pack('<II', 0, cm) + struct.pack('<H', ncol)
+    def takes(self, i, desc, proto):
+        """OpenRGB 1.0 takes a mode only when its name and its brightness limits are the controller's own (and says nothing);
+        a client below protocol 3 sends no brightness, which counts as 0."""
+        if i >= len(self.modes): return False
+        n = 2 + struct.unpack('<H', desc[:2])[0]
+        lo, hi = struct.unpack('<II', desc[n + 16:n + 24]) if proto >= 3 else (0, 0)
+        now = struct.unpack('<I', desc[n + 36:n + 40])[0] if proto >= 3 else 0
+        return desc[:n] == orgb_str(self.modes[i][0]) and (lo, hi) == self.bright and lo <= now <= hi
+    def data(self, proto=0):
+        body = struct.pack('<i', self.ctype) + orgb_str(self.name) + (orgb_str('fake vendor') if proto >= 1 else b'')
+        body += orgb_str('fake device') + orgb_str('1.0') + orgb_str('SN1') + orgb_str(self.loc)
         body += struct.pack('<Hi', len(self.modes), self.active)
-        for val, (mname, cm, ncol) in enumerate(self.modes):
-            body += orgb_str(mname) + struct.pack('<iIIIIIIII', val, 0, 0, 0, min(ncol, 1), ncol, 0, 0, cm) + struct.pack('<H', ncol) + b'\x11\x22\x33\x00' * ncol
+        for i, (_, _, ncol) in enumerate(self.modes): body += self.mode(i, proto) + b'\x11\x22\x33\x00' * ncol
         body += struct.pack('<H', len(self.zones))
         for zname, cnt, mtx, resizable in self.zones:
             body += orgb_str(zname) + struct.pack('<iIII', 1, 0 if resizable else cnt, 60 if resizable else cnt, cnt)
@@ -153,13 +166,15 @@ ORGB_CTRL = [orgb_controller('Fake Keyboard', 5, 24, (4, 5)), orgb_controller('F
              orgb_controller('ASUS ROG STRIX B550-F GAMING', 0, 12, None),
              orgb_controller('Fake 60% Keyboard', 5, 61, None), orgb_controller('Fake 75% Keyboard', 5, 84, None),
              orgb_controller('Fake Full Keyboard', 5, 104, None)]
-if '--orgb-test' in sys.argv:   # 8: one steady colour only, 9: no mode haku can set, 10/11: same-named sticks, 12: ARGB headers, 13: a graphics card on I2C
-    ORGB_CTRL += [orgb_controller('Test Static Only', 0, 6, None, [('Static', 2, 1), ('Breathing', 2, 1)]),
+if '--orgb-test' in sys.argv:   # 8: one steady colour only, 9: no mode haku can set, 10/11: same-named sticks, 12: ARGB headers, 13: a graphics card on I2C, 14: ARGB headers with no LEDs yet
+    ORGB_CTRL += [orgb_controller('Test Static Only', 0, 6, None, [('Static', 2, 1), ('Breathing', 2, 1)], bright=(1, 10)),
                   orgb_controller('Test No Mode', 1, 6, None, [('Rainbow', 0, 0)], active=0),
                   orgb_controller('Test Stick', 1, 6, None, loc='I2C: PIIX4, address 0x58'),
                   orgb_controller('Test Stick', 1, 6, None, loc='I2C: PIIX4, address 0x59'),
                   orgb_controller('Test Board', 0, 0, None, zones=[('Header 1', 10, None, True), ('Header 2', 10, None, True)]),
-                  orgb_controller('Test GPU', 2, 8, None, loc='I2C: AMD ADL, address 0x75')]
+                  orgb_controller('Test GPU', 2, 8, None, [('Static', 1, 0), ('Direct', 1, 0)], 0, 'I2C: AMD ADL, address 0x75', bright=(1, 10)),
+                  orgb_controller('Test Aura', 0, 0, None, loc='HID: \\\\?\\HID#VID_0B05&PID_1AA6&MI_02#fake',
+                                  zones=[('Aura Mainboard', 4, None, False)] + [(f'Header {i}', 0, None, True) for i in (1, 2, 3)])]
     sys.argv.remove('--orgb-test')
 ORGB_PORT = 6742
 for a in [a for a in sys.argv if a.startswith('--orgb-port=')]:
@@ -168,8 +183,20 @@ if '--orgb-shuffle' in sys.argv:   # OpenRGB found its devices in another order:
     ORGB_CTRL.reverse()
     sys.argv.remove('--orgb-shuffle')
 
+ORGB_LIVE = {}      # every client's connection: is it waiting for the next packet
+ORGB_OLD = [False]  # as OpenRGB before 0.5: knows no protocol versions
+def orgb_settle(but):
+    """Waits (10 s at most) until everything the other clients sent has been handled: nothing left to read, nobody busy."""
+    end = time.time() + 10
+    while time.time() < end:
+        try:
+            others = [x for x in list(ORGB_LIVE) if x is not but]
+            if not others or not select.select(others, [], [], 0)[0] and all(ORGB_LIVE.get(x, True) for x in others): return
+        except (OSError, ValueError): pass   # one closed just now
+        time.sleep(.001)
+
 def orgb_client(c, addr):
-    rates = {}
+    rates = {}; proto = 0
     def recv(n):
         b = b''
         while len(b) < n:
@@ -179,6 +206,7 @@ def orgb_client(c, addr):
         return b
     try:
         while True:
+            ORGB_LIVE[c] = True; select.select([c], [], []); ORGB_LIVE[c] = False   # (in this order: see orgb_settle)
             h = recv(16)
             if h[:4] != b'ORGB': log('openrgb', 'bad magic'); return
             dev, pid, size = struct.unpack('<III', h[4:])
@@ -187,14 +215,19 @@ def orgb_client(c, addr):
                 c.sendall(b'ORGB' + struct.pack('<III', dev2, pid2, len(payload)) + payload)
             if pid == 50: log('openrgb', f'client name {data.rstrip(bytes(1)).decode()}')
             elif pid == 0: out(0, 0, struct.pack('<I', len(ORGB_CTRL)))
-            elif pid == 1: out(1, dev, ORGB_CTRL[dev].data())
+            elif pid == 1: out(1, dev, ORGB_CTRL[dev].data(struct.unpack('<I', data)[0] if size == 4 and not ORGB_OLD[0] else 0))
+            elif pid == 40 and not ORGB_OLD[0]: proto = struct.unpack('<I', data)[0]; out(40, 0, struct.pack('<I', 6))
             elif pid >= 9000:   # test only (orgb_test.c): 9000 the commands counted since the last ask and the colour shown,
                 x = ORGB_CTRL[dev]  # 9001 mode commands ignored or not, 9002 OpenRGB changed the mode itself,
-                if pid == 9000: out(9000, dev, struct.pack('<IIIII', *(x.counts.get(i, 0) for i in (1100, 1101, 1050, 1051)), x.last)); x.counts = {}
+                if pid == 9000:
+                    orgb_settle(c)
+                    out(9000, dev, struct.pack('<IIIIII', *(x.counts.get(i, 0) for i in (1100, 1101, 1050, 1051)), x.last, x.flashed)); x.counts = {}; x.flashed = 0
                 elif pid == 9001: x.stuck = bool(data[0])
                 elif pid == 9002: x.active = data[0]
                 elif pid == 9003: c.close(); return   # 9003 the connection dropped,
-                elif pid == 9004: x.slow = data[0] / 1000   # 9004 the ms its LEDs take a frame
+                elif pid == 9004: x.slow = data[0] / 1000   # 9004 the ms its LEDs take a frame,
+                elif pid == 9005: ORGB_OLD[0] = bool(data[0])   # 9005 an old OpenRGB from now on,
+                elif pid == 9006: orgb_settle(c); out(9006, dev, b'')   # 9006 answered once all the others sent is handled
             else:
                 x = ORGB_CTRL[dev] if dev < len(ORGB_CTRL) else None
                 if x: x.counts[pid] = x.counts.get(pid, 0) + 1
@@ -203,11 +236,17 @@ def orgb_client(c, addr):
                     if x and not x.stuck: x.active = next((i for i, m in enumerate(x.modes) if m[0] in ('Direct', 'Custom', 'Static')), x.active)
                 elif pid == 1101:
                     i = struct.unpack('<I', data[4:8])[0]
-                    log('openrgb', f'controller {dev}: mode {i}' + (' ignored' if x and x.stuck else ''))
-                    if x and not x.stuck and i < len(x.modes): x.active = i
+                    ok = x and not x.stuck and (ORGB_OLD[0] or x.takes(i, data[8:], proto))
+                    log('openrgb', f'controller {dev}: mode {i}' + ('' if ok else ' ignored'))
+                    if ok:   # put on the zones that have LEDs, as OpenRGB does it on an ASUS board
+                        x.active = i; x.direct = {z for z, y in enumerate(x.zones) if y[1]} if x.modes[i][0] in ('Direct', 'Custom') else set()
                     if x and i < len(x.modes) and x.modes[i][2]: x.last = struct.unpack('<I', data[-4:])[0]   # the colour it shows: the mode's last
+                elif pid == 1000:
+                    z, n = struct.unpack('<II', data)
+                    if x and x.zones[z][3]: x.zones[z] = (x.zones[z][0], n, None, True)
                 elif pid in (1050, 1051):
                     z = 4 if pid == 1051 else 0
+                    if x and z and struct.unpack('<I', data[4:8])[0] not in x.direct: x.flashed += 1
                     n = struct.unpack('<H', data[4 + z:6 + z])[0]
                     first = data[6 + z:10 + z]
                     if x and x.slow: time.sleep(x.slow)
@@ -216,6 +255,7 @@ def orgb_client(c, addr):
                 else: log('openrgb', f'packet {pid} ({size} bytes)')
     except (ConnectionError, OSError):
         log('openrgb', f'client {addr} gone')
+    finally: ORGB_LIVE.pop(c, None); c.close()
 
 def openrgb():
     s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

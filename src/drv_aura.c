@@ -3,12 +3,17 @@
 // after OpenRGB's AsusAuraUSB controllers. 65-byte HID reports behind report ID EC:
 //   B0          the config table: answer EC 30, the table from byte 4 ([0x02] ARGB headers, [0x1B] onboard LEDs)
 //   82          the firmware: answer EC 02, 16 characters
-//   35 ch 0 0 m effect channel ch (0: onboard) in mode m (FF: colours sent by the PC)
+//   31 ch, B1   what effect channel ch drives: answer EC 31 ch type 00 max; type 1x: the onboard LEDs (and 12 V headers),
+//               2x: ARGB header x, 0: no such channel. An older controller does not answer: then 0 is the onboard one
+//   35 ch 0 0 m effect channel ch in mode m (FF: colours sent by the PC)
 //   40 ch s n   colours for direct channel ch (4: onboard; | 80 on the last report of a frame) from LED s, n LEDs as RGB,
 //               20 a report
-// Only the onboard LEDs: the ARGB headers stay with OpenRGB (one report each, they do not mix). Some boards report 0
-// onboard LEDs (an X870E HERO, 0B05:1AA6, which OpenRGB lists with 0): then the count is a zone set by eye with
-// Calibrate. The table goes to the log so a report shows what the board says.
+// Only the onboard LEDs: the ARGB headers' colours come from OpenRGB (one report each, they do not mix). But OpenRGB up to
+// 1.1 guesses the headers' effect channels, wrong on newer controllers (AULA3-AR..: 3 to 5 for headers 1 to 3): their own
+// effect goes on, and the colours only flash over it (report 332279afe5, an X870E HERO). So aura_direct() puts the headers
+// haku lights through it in mode FF, as OpenRGB does since 2026-12-19.
+// Some boards report 0 onboard LEDs (that X870E HERO, 0B05:1AA6, which OpenRGB lists with 0): then the count is a zone set
+// by eye with Calibrate. The table and the channels go to the log so a report shows what the board says.
 // Written after OpenRGB, not yet tried on an ASUS board.
 #include "devices.h"
 #include <setupapi.h>
@@ -22,12 +27,32 @@
 #define PER_REP  20
 #define GUESS    16     // onboard LEDs when the table says 0, until Calibrate finds the count
 #define MAXLEDS  60
+#define MAX_CH   16
 
 static const USHORT PIDS[] = { 0x18F3, 0x1939, 0x19AF, 0x1AA6 };   // the motherboard ones OpenRGB knows
 
 typedef struct { HANDLE h; OVERLAPPED ow, orr; int n; } au_t;
+// one conversation at a time: every handle on a controller hears the answers to the others' questions too
+static SRWLOCK talk = SRWLOCK_INIT;
 
-// Walks the Aura board controllers (usage page FF72) in a stable order; cb returns 1 to keep the handle (overlapped).
+// The device at path when it is an Aura board controller (usage page FF72), overlapped; else INVALID_HANDLE_VALUE
+static HANDLE open_ctl(const wchar_t *path, USHORT *pid) {
+    HANDLE h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_OVERLAPPED, NULL);
+    if (h == INVALID_HANDLE_VALUE) return h;
+    HIDD_ATTRIBUTES at = { sizeof(at) };
+    PHIDP_PREPARSED_DATA pp = NULL; HIDP_CAPS caps = { 0 };
+    int ok = HidD_GetAttributes(h, &at) && at.VendorID == AU_VID && HidD_GetPreparsedData(h, &pp) &&
+             HidP_GetCaps(pp, &caps) == HIDP_STATUS_SUCCESS && caps.UsagePage == 0xFF72 &&
+             caps.OutputReportByteLength == REP && caps.InputReportByteLength == REP;
+    if (pp) HidD_FreePreparsedData(pp);
+    for (int k = 0; ok && k < (int)(sizeof(PIDS) / sizeof(PIDS[0])); k++)
+        if (PIDS[k] == at.ProductID) { *pid = at.ProductID; return h; }
+    CloseHandle(h);
+    return INVALID_HANDLE_VALUE;
+}
+
+// Walks the Aura board controllers in a stable order; cb returns 1 to keep the handle (overlapped).
 typedef int (*au_cb)(HANDLE h, USHORT pid, int index, void *ctx);
 static int each_ctl(au_cb cb, void *ctx) {
     GUID hid; HidD_GetHidGuid(&hid);
@@ -41,18 +66,9 @@ static int each_ctl(au_cb cb, void *ctx) {
         if (!SetupDiGetDeviceInterfaceDetailW(set, &ifd, det, sizeof(buf), NULL, NULL)) continue;
         wchar_t low[512]; wcsncpy_s(low, 512, det->DevicePath, _TRUNCATE); _wcslwr_s(low, 512);
         if (!wcsstr(low, L"vid_0b05")) continue;
-        HANDLE h = CreateFileW(det->DevicePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                               NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+        USHORT pid; HANDLE h = open_ctl(det->DevicePath, &pid);
         if (h == INVALID_HANDLE_VALUE) continue;
-        HIDD_ATTRIBUTES at = { sizeof(at) };
-        PHIDP_PREPARSED_DATA pp = NULL; HIDP_CAPS caps = { 0 };
-        int ok = HidD_GetAttributes(h, &at) && at.VendorID == AU_VID && HidD_GetPreparsedData(h, &pp) &&
-                 HidP_GetCaps(pp, &caps) == HIDP_STATUS_SUCCESS && caps.UsagePage == 0xFF72 &&
-                 caps.OutputReportByteLength == REP && caps.InputReportByteLength == REP;
-        if (pp) HidD_FreePreparsedData(pp);
-        for (int k = 0; ok && k < (int)(sizeof(PIDS) / sizeof(PIDS[0])); k++)
-            if (PIDS[k] == at.ProductID) { if (cb(h, at.ProductID, index++, ctx)) stop = 1; break; }
-        if (!stop) CloseHandle(h);
+        if (cb(h, pid, index++, ctx)) stop = 1; else CloseHandle(h);
     }
     SetupDiDestroyDeviceInfoList(set);
     return stop;
@@ -69,13 +85,13 @@ static int io(HANDLE h, OVERLAPPED *o, unsigned char *b, int rd, int ms) {
     return 1;
 }
 
-// A request and its answer (the first report starting EC <want>), into b
-static int ask(au_t *a, unsigned char cmd, unsigned char want, unsigned char *b) {
+// A request and its answer (the first report starting EC <want>, then <ch> unless it is -1), into b
+static int ask(au_t *a, unsigned char cmd, unsigned char want, int ch, unsigned char *b) {
     memset(b, 0, REP); b[0] = 0xEC; b[1] = cmd;
     if (!io(a->h, &a->ow, b, 0, 500)) return 0;
     for (int k = 0; k < 8; k++) {   // OpenRGB may be talking to it too: its answers are skipped
         if (!io(a->h, &a->orr, b, 1, 500)) return 0;
-        if (b[0] == 0xEC && b[1] == want) return 1;
+        if (b[0] == 0xEC && b[1] == want && (ch < 0 || b[2] == ch)) return 1;
     }
     return 0;
 }
@@ -85,12 +101,58 @@ static int send_rep(au_t *a, const unsigned char *b) { unsigned char c[REP]; mem
 // The config table and the firmware into the log; returns the onboard LEDs the board says (-1: no answer)
 static int read_table(au_t *a, const char *who) {
     unsigned char b[REP], t[60]; char fw[17] = "", hex[200]; int o = 0;
-    if (ask(a, 0x82, 0x02, b)) { memcpy(fw, b + 2, 16); for (int i = 0; i < 16; i++) if (fw[i] && (fw[i] < 32 || fw[i] > 126)) fw[i] = '?'; }
-    if (!ask(a, 0xB0, 0x30, b)) return -1;
+    AcquireSRWLockExclusive(&talk);
+    if (ask(a, 0x82, 0x02, -1, b)) { memcpy(fw, b + 2, 16); for (int i = 0; i < 16; i++) if (fw[i] && (fw[i] < 32 || fw[i] > 126)) fw[i] = '?'; }
+    int ok = ask(a, 0xB0, 0x30, -1, b);
+    ReleaseSRWLockExclusive(&talk);
+    if (!ok) return -1;
     memcpy(t, b + 4, 60);
     for (int i = 0; i < 60; i++) o += snprintf(hex + o, sizeof(hex) - o, "%02X", t[i]);
     logf_("%s (aura): firmware '%s', table %s: %d onboard LEDs, %d ARGB headers", who, fw, hex, t[0x1B], t[0x02]);
     return t[0x1B];
+}
+
+// What each effect channel drives (31 / B1 above), into type; how many the controller told. Into the log when it is new
+static int read_channels(au_t *a, unsigned char *type) {
+    static char told[160];
+    char t[160] = ""; int n = 0, o = 0;
+    AcquireSRWLockExclusive(&talk);
+    for (; n < MAX_CH; n++) {
+        unsigned char b[REP] = { 0xEC, 0x31, (unsigned char)n };
+        if (!send_rep(a, b) || !ask(a, 0xB1, 0x31, n, b) || !b[3]) break;
+        type[n] = b[3]; o += snprintf(t + o, sizeof(t) - o, " %02X/%d", b[3], b[5]);
+    }
+    if (!n) snprintf(t, sizeof(t), " not told");
+    if (strcmp(t, told)) { strcpy_s(told, sizeof(told), t); logf_("aura: effect channels%s", t); }
+    ReleaseSRWLockExclusive(&talk);
+    return n;
+}
+
+// The channels of what mask asks for (devices.h) show the colours the PC sends. 0: the controller is gone
+static int set_direct(au_t *a, const unsigned char *type, int n, unsigned mask) {
+    for (int ch = 0; ch < n; ch++) {
+        int kind = type[ch] >> 4;
+        if (!(kind == 1 ? mask & AURA_ONBOARD : kind == 2 ? mask & 1u << (type[ch] & 15) : 0)) continue;
+        unsigned char b[REP] = { 0xEC, 0x35, (unsigned char)ch, 0, 0, 0xFF };
+        if (!send_rep(a, b)) return 0;
+    }
+    return 1;
+}
+
+// loc: where OpenRGB says the board is ("HID: <the device's path>"); nothing is done for anything but an Aura board
+// controller that tells its channels (on the others OpenRGB has them right)
+void aura_direct(const char *loc, unsigned mask) {
+    const char *p = strstr(loc, "\\\\?\\");
+    char low[128]; snprintf(low, sizeof(low), "%s", loc); _strlwr_s(low, sizeof(low));
+    wchar_t path[128]; USHORT pid; unsigned char type[MAX_CH];
+    if (!mask || !p || !strstr(low, "vid_0b05") || !MultiByteToWideChar(CP_UTF8, 0, p, -1, path, 128)) return;
+    au_t a = { open_ctl(path, &pid) };
+    if (a.h == INVALID_HANDLE_VALUE) return;
+    a.ow.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    a.orr.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    int n = read_channels(&a, type);
+    set_direct(&a, type, n, mask);
+    CancelIo(a.h); CloseHandle(a.h); CloseHandle(a.ow.hEvent); CloseHandle(a.orr.hEvent);
 }
 
 typedef struct { const char *host; int sub; au_t *a; } find_ctx;
@@ -131,8 +193,9 @@ static int au_open(ext_dev *d) {
     }
     if (n > MAXLEDS) n = MAXLEDS;
     if (strcmp(cfg_get(sec, "zones_found", ""), found)) { cfg_set(sec, "zones_found", found); cfg_save_if_dirty(); }
-    unsigned char b[REP] = { 0xEC, 0x35, 0, 0, 0, 0xFF };   // onboard: colours from the PC
-    if (!send_rep(a, b)) { au_close(d); return 0; }
+    unsigned char type[MAX_CH]; int nch = read_channels(a, type);
+    if (!nch) { type[0] = 0x10; nch = 1; }
+    if (!set_direct(a, type, nch, AURA_ONBOARD)) { au_close(d); return 0; }
     a->n = d->nleds = n;
     snprintf(d->info, sizeof(d->info), "ASUS Aura · motherboard · USB · onboard LEDs");
     return 1;

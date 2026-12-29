@@ -17,7 +17,7 @@
 // PC (winget's Google.PlatformTools). Without one it goes over the port the way tryxctl falls back to: transport
 // {fileName, fileSize, type "media"}, the raw bytes unframed, then transported {fileName, md5} (bytes went missing
 // this way on a PANORAMA SE). waterBlockScreenId "Customization" then shows it. The name on the device is the md5 + the extension, so the same file is not sent twice ([dev.N] media_sent).
-// Untested on hardware: every answer that is not 200 is logged.
+// On a tester's PANORAMA SE (firmware V1.0.3) it connects and takes a picture; every answer that is not 200 is logged.
 #include "devices.h"
 #include "tryx_frame.h"
 #include <setupapi.h>

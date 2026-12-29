@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // OpenRGB SDK client (https://openrgb.org, "SDK Server", TCP 6742). Every OpenRGB controller (a keyboard,
 // a GPU, a fan hub...) becomes one haku device: host = the OpenRGB server, sub = controller index.
-// The protocol is used at version 0 (the client never announces a newer one), so the controller data
-// always comes in the simplest, stable layout.
+// The protocol is used at version 3, the first that tells a mode's brightness: OpenRGB 1.0 takes a mode only with the
+// brightness limits it has, and refuses any other without a word (report 332279afe5, an RX 9070 XT). A server that
+// knows less is talked to at version 0, the simplest layout; "bright" is which of the two.
 // OpenRGB is also the way in for PC hardware haku has no driver of its own for (graphics cards, other boards, RAM,
 // coolers of any brand): orgb_check_start() looks for the SDK server on this PC and the PC page lists what it has.
 // OpenRGB numbers its controllers in the order it finds them, and that order can change (a device unplugged, a
@@ -17,6 +18,7 @@
 enum {
     PKT_REQUEST_CONTROLLER_COUNT = 0,
     PKT_REQUEST_CONTROLLER_DATA  = 1,
+    PKT_REQUEST_PROTOCOL_VERSION = 40,
     PKT_SET_CLIENT_NAME          = 50,
     PKT_DEVICE_LIST_UPDATED      = 100,
     PKT_RESIZEZONE               = 1000,
@@ -27,17 +29,18 @@ enum {
 };
 
 // mode: the mode the controller had before haku took it, given back when the last of its devices lets go;
-// how / use: the way haku lights it (DRIVE_*) and the description of the mode it is lit in
+// how / use: the way haku lights it (DRIVE_*) and the description of the mode it is lit in; bright: both with a brightness
 enum { DRIVE_DIRECT, DRIVE_STATIC, DRIVE_ONE, DRIVE_NONE };
 typedef struct {
-    int how, use_idx, use_len, use_cmin, mode_idx, mode_len; unsigned char use[512], mode[512];
+    int how, bright, use_idx, use_len, use_cmin, mode_idx, mode_len; unsigned char use[512], mode[512];
 } setup_t;
 
 // One controller can be several devices (its ARGB connectors). The mode is the whole controller's: the first device
 // sets it, the others take that setup as it is (a second mode command would reset what the first lights), and only
-// the last one to let go gives the controller its own mode back. setup: held by an opener while it sets the mode.
+// the last one to let go gives the controller its own mode back. setup: held by an opener while it sets the mode;
+// gen: counts those settings, after each the others send their frame again.
 // shortcut: keyed by the host as written (127.0.0.1 and localhost are two), fine while haku adds them all as 127.0.0.1
-typedef struct { char host[64]; unsigned idx; int users, pending; SRWLOCK setup; setup_t st; } share_t;
+typedef struct { char host[64]; unsigned idx; int users, pending; SRWLOCK setup; setup_t st; volatile LONG gen; } share_t;
 static SRWLOCK sh_lk = SRWLOCK_INIT;
 static share_t shares[16];
 
@@ -60,6 +63,7 @@ typedef struct {
     unsigned int orig[EXT_MAX_LEDS]; int norig; unsigned idx; int part; setup_t st; share_t *sh;
     unsigned last[EXT_MAX_LEDS]; int nlast; unsigned one, cand; DWORD cand_at; int sent_one;
     int asked, slow; DWORD asked_at;   // the frame's answer awaited (orgb_send), since when; slow: told in the log
+    LONG gen;                          // the setting of the controller's mode (share_t) this device's last frame came after
 } orgb_t;
 
 static share_t *share_take(const char *host, unsigned idx) {
@@ -89,8 +93,8 @@ static int send_pkt(SOCKET s, unsigned dev, unsigned id, const void *data, unsig
 }
 
 // Reads packets until one with the wanted id arrives (others, like "device list updated", are skipped).
-// Returns the data length or -1. *changed is set when the server said its device list changed.
-static int recv_pkt(SOCKET s, unsigned want, unsigned char *buf, int cap, int *changed) {
+// Returns the data length or -1. *proto: the server's protocol version, when it told it on the way.
+static int recv_pkt(SOCKET s, unsigned want, unsigned char *buf, int cap, unsigned *proto) {
     for (int guard = 0; guard < 16; guard++) {
         unsigned char h[16];
         if (!tcp_recv_all(s, h, 16) || memcmp(h, "ORGB", 4)) return -1;
@@ -101,13 +105,13 @@ static int recv_pkt(SOCKET s, unsigned want, unsigned char *buf, int cap, int *c
             return -1;
         }
         if (len && !tcp_recv_all(s, buf, (int)len)) return -1;
-        if (id == PKT_DEVICE_LIST_UPDATED && changed) *changed = 1;
+        if (id == PKT_REQUEST_PROTOCOL_VERSION && proto && len == 4) memcpy(proto, buf, 4);
         if (id == want) return (int)len;
     }
     return -1;
 }
 
-// ---- controller description, protocol version 0
+// ---- controller description, protocol version 0, or 3 (bright)
 typedef struct { const unsigned char *p, *e; int bad; } rd_t;
 static unsigned rd32(rd_t *r) { if (r->e - r->p < 4) { r->bad = 1; return 0; } unsigned v; memcpy(&v, r->p, 4); r->p += 4; return v; }
 static unsigned rd16(rd_t *r) { if (r->e - r->p < 2) { r->bad = 1; return 0; } unsigned v = r->p[0] | r->p[1] << 8; r->p += 2; return v; }
@@ -125,16 +129,18 @@ typedef struct { char name[32]; int cm, cmin, off, len; } mode_t_;
 // zn: the zones (a motherboard's ARGB headers can be resized: leds min < max, and OpenRGB starts them at 0)
 typedef struct { char name[32]; int min, max, count; } zone_t_;
 typedef struct {
-    int type, nleds, ncolors, active, mode_len, nmodes, mraw_len, nzones; char name[64], vendor_desc[64], mode_name[32], location[128];
+    int type, nleds, ncolors, active, mode_len, nmodes, mraw_len, nzones, bright; char name[64], vendor_desc[64], mode_name[32], location[128];
     unsigned colors[EXT_MAX_LEDS]; unsigned char mode[512]; mode_t_ md[64]; unsigned char mraw[8192]; zone_t_ zn[16];
 } ctrl_t;
 
-static int parse_ctrl(const unsigned char *buf, int len, ctrl_t *c) {
+static int parse_ctrl(const unsigned char *buf, int len, ctrl_t *c, int bright) {
     rd_t r = { buf, buf + len, 0 };
     memset(c, 0, sizeof(*c));
+    c->bright = bright;
     rd32(&r);                          // data size
     c->type = (int)rd32(&r);
     rdstr(&r, c->name, sizeof(c->name));
+    if (bright) rdstr(&r, NULL, 0);    // vendor
     rdstr(&r, c->vendor_desc, sizeof(c->vendor_desc));   // description
     rdstr(&r, NULL, 0);                // version
     rdstr(&r, NULL, 0);                // serial
@@ -146,9 +152,7 @@ static int parse_ctrl(const unsigned char *buf, int len, ctrl_t *c) {
         const unsigned char *m0 = r.p;
         char nm[32];
         rdstr(&r, nm, sizeof(nm));     // name
-        rdskip(&r, 4 * 5);             // value, flags, speed min/max, colors min
-        unsigned cmax = rd32(&r); (void)cmax;
-        rdskip(&r, 4 * 2);             // speed, direction
+        rdskip(&r, bright ? 4 * 11 : 4 * 8);   // value, flags, speed min/max, [brightness min/max,] colors min/max, speed, [brightness,] direction
         int cm = (int)rd32(&r);        // colour mode
         unsigned nc = rd16(&r);
         rdskip(&r, nc * 4);
@@ -161,7 +165,7 @@ static int parse_ctrl(const unsigned char *buf, int len, ctrl_t *c) {
         if (c->nmodes < 64 && c->mraw_len + len <= (int)sizeof(c->mraw)) {
             mode_t_ *x = &c->md[c->nmodes++];
             strcpy_s(x->name, sizeof(x->name), nm); x->cm = cm; x->off = c->mraw_len; x->len = len;
-            unsigned cmin; memcpy(&cmin, m0 + 2 + (m0[0] | m0[1] << 8) + 16, 4); x->cmin = (int)cmin;
+            unsigned cmin; memcpy(&cmin, m0 + 2 + (m0[0] | m0[1] << 8) + (bright ? 24 : 16), 4); x->cmin = (int)cmin;
             memcpy(c->mraw + c->mraw_len, m0, len); c->mraw_len += len;
         }
     }
@@ -194,37 +198,39 @@ static const char *type_name(int t) {
     return t >= 0 && t < (int)(sizeof(n) / sizeof(n[0])) ? n[t] : "device";
 }
 
-static SOCKET orgb_connect(const char *host, unsigned *count) {
+// *bright: the server knows protocol 3. One before 0.5 leaves the question unanswered, so it is asked with the count
+static SOCKET orgb_connect(const char *host, unsigned *count, int *bright) {
     char ip[64]; int port = host_port(host, ORGB_PORT, ip, sizeof(ip));
     SOCKET s = tcp_connect(ip, port, 1000);
     if (s == INVALID_SOCKET) return s;
     static const char nm[] = "haku control";
-    unsigned char buf[16];
-    if (!send_pkt(s, 0, PKT_SET_CLIENT_NAME, nm, sizeof(nm)) || !send_pkt(s, 0, PKT_REQUEST_CONTROLLER_COUNT, NULL, 0) ||
-        recv_pkt(s, PKT_REQUEST_CONTROLLER_COUNT, buf, sizeof(buf), NULL) < 4) { closesocket(s); return INVALID_SOCKET; }
-    memcpy(count, buf, 4);
+    unsigned char buf[16]; unsigned ours = 3, theirs = 0;
+    if (!send_pkt(s, 0, PKT_REQUEST_PROTOCOL_VERSION, &ours, 4) || !send_pkt(s, 0, PKT_SET_CLIENT_NAME, nm, sizeof(nm)) ||
+        !send_pkt(s, 0, PKT_REQUEST_CONTROLLER_COUNT, NULL, 0) ||
+        recv_pkt(s, PKT_REQUEST_CONTROLLER_COUNT, buf, sizeof(buf), &theirs) < 4) { closesocket(s); return INVALID_SOCKET; }
+    memcpy(count, buf, 4); *bright = theirs >= 3;
     return s;
 }
 
 // the packet buffer is the call's own: connects and scans run on short-lived threads, a thread's own one was never freed
-static int read_ctrl(SOCKET s, unsigned idx, ctrl_t *c) {
-    unsigned char *buf = malloc(1 << 20);
-    int n = buf && send_pkt(s, idx, PKT_REQUEST_CONTROLLER_DATA, NULL, 0) ? recv_pkt(s, PKT_REQUEST_CONTROLLER_DATA, buf, 1 << 20, NULL) : -1;
-    int ok = n > 0 && parse_ctrl(buf, n, c);
+static int read_ctrl(SOCKET s, unsigned idx, ctrl_t *c, int bright) {
+    unsigned char *buf = malloc(1 << 20); unsigned v = 3;   // the layout wanted; none given: version 0's
+    int n = buf && send_pkt(s, idx, PKT_REQUEST_CONTROLLER_DATA, &v, bright ? 4 : 0) ? recv_pkt(s, PKT_REQUEST_CONTROLLER_DATA, buf, 1 << 20, NULL) : -1;
+    int ok = n > 0 && parse_ctrl(buf, n, c, bright);
     free(buf);
     return ok;
 }
 
 // The mode to give back when haku lets go (the controller's own effect, as its maker's app or OpenRGB set it). One
 // found still in Direct / Custom was left so by haku (a crash) or another app: then the last other mode seen,
-// kept in [dev.N] orig_mode as "<index>:<hex of its description>" (when it fits a settings line).
+// kept in [dev.N] orig_mode as "<index>:<hex of its description>", "<index>/3:..." with a brightness (when it fits a settings line).
 static int direct_mode(const char *name) { return !_stricmp(name, "Direct") || !_stricmp(name, "Custom"); }
 
 static void keep_mode(const char *sec, const ctrl_t *c, setup_t *o) {
     char v[256];
     if (c->mode_len && !direct_mode(c->mode_name)) {
         o->mode_idx = c->active; o->mode_len = c->mode_len; memcpy(o->mode, c->mode, c->mode_len);
-        int n = snprintf(v, sizeof(v), "%d:", c->active);
+        int n = snprintf(v, sizeof(v), "%d%s:", c->active, c->bright ? "/3" : "");
         if (n + c->mode_len * 2 < (int)sizeof(v)) {
             for (int i = 0; i < c->mode_len; i++) n += snprintf(v + n, sizeof(v) - n, "%02x", c->mode[i]);
             if (strcmp(cfg_get(sec, "orig_mode", ""), v)) { cfg_set(sec, "orig_mode", v); cfg_save_if_dirty(); }
@@ -236,7 +242,14 @@ static void keep_mode(const char *sec, const ctrl_t *c, setup_t *o) {
     int len = (int)strlen(h + 1) / 2;
     if (len < 1 || len > (int)sizeof(o->mode)) return;
     for (int i = 0; i < len; i++) { unsigned b; if (sscanf_s(h + 1 + i * 2, "%2x", &b) != 1) return; o->mode[i] = (unsigned char)b; }
-    o->mode_idx = atoi(s); o->mode_len = len;
+    o->mode_idx = atoi(s);
+    if ((strstr(s, "/3:") != NULL) != c->bright) {   // kept in the other layout (by haku before 0.4.119): that mode as it is described now
+        const mode_t_ *x = o->mode_idx >= 0 && o->mode_idx < c->nmodes ? &c->md[o->mode_idx] : NULL;
+        int nm = 2 + (o->mode[0] | o->mode[1] << 8);   // the same mode by its name
+        if (!x || nm > len || nm > x->len || x->len > (int)sizeof(o->mode) || memcmp(c->mraw + x->off, o->mode, nm)) return;
+        len = x->len; memcpy(o->mode, c->mraw + x->off, len);
+    }
+    o->mode_len = len;
 }
 
 // How haku lights a controller. OpenRGB's own choice (SETCUSTOMMODE: a mode named Direct, Custom or Static) leaves a
@@ -319,7 +332,7 @@ static int set_mode(SOCKET s, unsigned ctl, const setup_t *st, ctrl_t *c) {
     if (!send_mode_to(s, ctl, st->use_idx, st->use, st->use_len)) return -1;
     for (int tries = 0; tries < 2; tries++) {
         if (tries) Sleep(200);
-        if (!read_ctrl(s, ctl, c)) return -1;
+        if (!read_ctrl(s, ctl, c, st->bright)) return -1;
         if (c->active == st->use_idx) return 1;
     }
     return 0;
@@ -347,13 +360,14 @@ static int same_as(const ext_dev *d, int sub, const ctrl_t *c, int below) {
     return 0;
 }
 
+static int this_pc(const char *host) { return !_strnicmp(host, "127.0.0.1", 9) || !_strnicmp(host, "localhost", 9); }
+
 static int orgb_open(ext_dev *d) {
     d->cap = CAP_NONE;
-    unsigned count = 0;
-    SOCKET s = orgb_connect(d->host, &count);
+    unsigned count = 0; int bright = 0;
+    SOCKET s = orgb_connect(d->host, &count, &bright);
     // OpenRGB on this PC not running (e.g. closed here when all its devices were given back): started for this one
-    if (s == INVALID_SOCKET && (!_strnicmp(d->host, "127.0.0.1", 9) || !_strnicmp(d->host, "localhost", 9)) && orgbapp_ensure(server_answers))
-        s = orgb_connect(d->host, &count);
+    if (s == INVALID_SOCKET && this_pc(d->host) && orgbapp_ensure(server_answers)) s = orgb_connect(d->host, &count, &bright);
     if (s == INVALID_SOCKET) return 0;
     ctrl_t *c = malloc(sizeof(ctrl_t));
     orgb_t *o = NULL;
@@ -363,11 +377,11 @@ static int orgb_open(ext_dev *d) {
     snprintf(wloc, sizeof(wloc), "%s", cfg_get(sec, "loc", ""));
     // the controller: number sub, unless it has another name (or place) than the one it was added with
     int ci = d->sub >= 0 ? d->sub % PART_STEP : -1, part = d->sub >= PART_STEP ? d->sub / PART_STEP - 1 : -1;
-    int idx = ci >= 0 && (unsigned)ci < count && c && read_ctrl(s, (unsigned)ci, c) ? ci : -1;
+    int idx = ci >= 0 && (unsigned)ci < count && c && read_ctrl(s, (unsigned)ci, c, bright) ? ci : -1;
     if (c && want[0] && (idx < 0 || strcmp(c->name, want) || (wloc[0] && strcmp(c->location, wloc)))) {
         int one = -1, at_loc = -1, same = 0;
         for (unsigned i = 0; i < count && i < 64; i++)
-            if (read_ctrl(s, i, c) && !strcmp(c->name, want)) {
+            if (read_ctrl(s, i, c, bright) && !strcmp(c->name, want)) {
                 same++; if (one < 0) one = (int)i;
                 if (wloc[0] && !strcmp(c->location, wloc)) at_loc = (int)i;
             }
@@ -376,7 +390,7 @@ static int orgb_open(ext_dev *d) {
             snprintf(msg, sizeof(msg), "OpenRGB · %d controllers named '%s', can't tell which", same, want);
             why_not(d, CAP_AMBIGUOUS, msg); goto fail;
         }
-        if (idx >= 0 && !read_ctrl(s, (unsigned)idx, c)) idx = -1;
+        if (idx >= 0 && !read_ctrl(s, (unsigned)idx, c, bright)) idx = -1;
         if (idx >= 0 && idx != ci) {
             char v[16]; snprintf(v, sizeof(v), "%d", idx + (part >= 0 ? (part + 1) * PART_STEP : 0));
             // moved onto the number of another device of this controller: this one is the copy, its number not written
@@ -396,7 +410,8 @@ twice:  why_not(d, CAP_TWICE, "OpenRGB · this controller is in the list twice: 
     if (c->location[0] && strcmp(wloc, c->location)) { cfg_set(sec, "loc", c->location); cfg_save_if_dirty(); }
     // ARGB headers sized as chosen in the window; then read again, with their LEDs
     if (part >= c->nzones) { snprintf(d->info, sizeof(d->info), "OpenRGB · %s · no connector %d", c->name, part + 1); goto fail; }
-    if (apply_zones(s, (unsigned)idx, sec, c, part)) { Sleep(150); if (!read_ctrl(s, (unsigned)idx, c)) goto fail; }
+    int sized = apply_zones(s, (unsigned)idx, sec, c, part);
+    if (sized) { Sleep(150); if (!read_ctrl(s, (unsigned)idx, c, bright)) goto fail; }
     int first = 0, nl = c->nleds;   // the LEDs this device lights: the controller's, or its connector's
     if (part >= 0) { for (int z = 0; z < part; z++) first += c->zn[z].count; nl = c->zn[part].count; }
     if (nl < 1) {   // only zones still at 0 LEDs: nothing to light until the window gives them some
@@ -411,6 +426,7 @@ twice:  why_not(d, CAP_TWICE, "OpenRGB · this controller is in the list twice: 
     memcpy(o->orig, c->colors + first, sizeof(unsigned) * o->norig); o->idx = (unsigned)idx; o->part = part;
     const char *where = part >= 0 ? c->zn[part].name : type_name(c->type);
     char cname[64]; snprintf(cname, sizeof(cname), "%s", c->name);
+    o->st.bright = bright;
     keep_mode(sec, c, &o->st);
     const char *how = ""; float rate = 0;
     o->st.how = pick_mode(c, &o->st, d->cfg_static, &rate, &how);
@@ -432,8 +448,13 @@ twice:  why_not(d, CAP_TWICE, "OpenRGB · this controller is in the list twice: 
     }
     if (part >= 0 && o->st.how == DRIVE_ONE) r = 2;   // one colour for the whole board: a connector cannot have its own
     // the first sets it (again after a reconnect); one colour is set by its first frame, and the others only when
-    // OpenRGB restarted under them
-    else if (users ? c->active != o->st.use_idx : o->st.how != DRIVE_ONE || c->active != o->st.use_idx) r = set_mode(s, o->idx, &o->st, c);
+    // OpenRGB restarted under them, or their connector got its LEDs just now: a mode is put only on the connectors that
+    // have some (OpenRGB's ASUS boards), so this one still runs its own effect and frames would flash over it
+    else if (users ? c->active != o->st.use_idx || sized : o->st.how != DRIVE_ONE || c->active != o->st.use_idx) {
+        r = set_mode(s, o->idx, &o->st, c);
+        if (sh) InterlockedIncrement(&sh->gen);
+    }
+    if (sh) o->gen = sh->gen;
     if (sh) { share_done(sh, r == 1, &o->st); ReleaseSRWLockExclusive(&sh->setup); }
     if (r != 1) {
         if (r == 2) { snprintf(msg, sizeof(msg), "OpenRGB · %s · steady colour for the whole board only", cname); why_not(d, CAP_UNSUPPORTED, msg); }
@@ -441,6 +462,15 @@ twice:  why_not(d, CAP_TWICE, "OpenRGB · this controller is in the list twice: 
         goto fail;
     }
     o->sh = sh;
+    if (o->st.how == DRIVE_DIRECT && this_pc(d->host)) {   // an ASUS board: OpenRGB can put the wrong channels of it in Direct
+        unsigned mask = 0; int hdr = 0;
+        for (int z = 0; z < c->nzones; z++) {
+            int arg = c->zn[z].min < c->zn[z].max;   // a header; else its own LEDs
+            if ((part < 0 || z == part) && c->zn[z].count > 0) mask |= arg ? 1u << (hdr & 15) : AURA_ONBOARD;
+            hdr += arg;
+        }
+        aura_direct(c->location, mask);
+    }
     static const float DRIVE_RATE[] = { 0, 5, 4, 0 };
     d->rate = DRIVE_RATE[o->st.how];
     // a graphics card on its own I2C bus is written through its driver (AMD ADL, NVIDIA NvAPI), and OpenRGB writes
@@ -473,7 +503,7 @@ static int send_colors(ext_dev *d, const unsigned *col, int n) {
 static int send_one(ext_dev *d, unsigned v) {
     orgb_t *o = d->priv;
     // the description up to its colour count, then that many colours (at least its minimum, at least one)
-    int head = 2 + (o->st.use[0] | o->st.use[1] << 8) + 36, nc = o->st.use_cmin > 0 ? o->st.use_cmin : 1;
+    int head = 2 + (o->st.use[0] | o->st.use[1] << 8) + (o->st.bright ? 48 : 36), nc = o->st.use_cmin > 0 ? o->st.use_cmin : 1;
     unsigned char m[512];
     if (head + 2 + nc * 4 > (int)sizeof(m) || head > o->st.use_len) return 1;
     memcpy(m, o->st.use, head);
@@ -538,6 +568,7 @@ static int orgb_send(ext_dev *d, const rgbf *c, int n) {
     }
     unsigned col[EXT_MAX_LEDS];
     for (int i = 0; i < n; i++) col[i] = to8(c[i].r) | to8(c[i].g) << 8 | to8(c[i].b) << 16;
+    if (o->sh && o->gen != o->sh->gen) { o->gen = o->sh->gen; o->nlast = 0; }   // the mode set again since, for another connector
     if (n == o->nlast && !memcmp(col, o->last, n * 4)) return 1;   // the same frame again: nothing to send
     // OpenRGB writes a connector's frame before it reads the next packet. Four of a board's at 30/s were more than an
     // ASUS board takes (report 34707b7981): they queued up, and a new effect showed only once the queue had run out.
@@ -574,13 +605,13 @@ static void orgb_close(ext_dev *d) {
 // Lists the controllers of an OpenRGB server on this PC.
 static void orgb_discover(int ms, void (*found)(const disc_t *)) {
     (void)ms;
-    unsigned count = 0;
-    SOCKET s = orgb_connect("127.0.0.1", &count);
+    unsigned count = 0; int bright = 0;
+    SOCKET s = orgb_connect("127.0.0.1", &count, &bright);
     if (s == INVALID_SOCKET) return;
     ctrl_t *c = malloc(sizeof(ctrl_t));
     static setup_t st; const char *how; float rate;
     for (unsigned i = 0; c && i < count && i < 64; i++) {
-        if (!read_ctrl(s, i, c)) continue;
+        if (!read_ctrl(s, i, c, bright)) continue;
         disc_t x = { "openrgb", "127.0.0.1" };
         x.sub = (int)i; x.nleds = c->nleds;
         strcpy_s(x.name, sizeof(x.name), c->name);
@@ -602,13 +633,13 @@ static void orgb_discover(int ms, void (*found)(const disc_t *)) {
 
 // ---- what OpenRGB on this PC has, for the PC page and the diagnostics
 int orgb_list(orgb_ctl *out, int max) {
-    unsigned count = 0;
-    SOCKET s = orgb_connect("127.0.0.1", &count);
+    unsigned count = 0; int bright = 0;
+    SOCKET s = orgb_connect("127.0.0.1", &count, &bright);
     if (s == INVALID_SOCKET) return -1;
     ctrl_t *c = malloc(sizeof(ctrl_t));
     int n = 0;
     for (unsigned i = 0; c && i < count && n < max; i++) {
-        if (!read_ctrl(s, i, c)) continue;
+        if (!read_ctrl(s, i, c, bright)) continue;
         orgb_ctl *o = &out[n++];
         o->idx = (int)i; o->type = c->type; o->leds = c->nleds;
         snprintf(o->name, sizeof(o->name), "%s", c->name);

@@ -1,8 +1,8 @@
-# One release: res\version.h, a "Release X.Y.Z" commit, the tag in this repo and in pro\ (the pro tag is what builds and
-# publishes the installer), then waits for that run and checks the release has its files.
+# One release: all the tests, res\version.h, a "Release X.Y.Z" commit, the tag in this repo and in pro\ (the pro tag is what
+# builds and publishes the installer), then waits for that run and checks the release has its files.
 #   powershell -File tools\release.ps1 [-Version 0.4.87] [-Check]
 # The ui\whatsnew.js entry for the version is written by hand first (en, ru, fr); the script only checks it is on top.
-# -Check: every check, then stops before anything is changed.
+# -Check: every check but the tests (3 minutes), then stops before anything is changed.
 param([string]$Version = '', [switch]$Check)
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -41,7 +41,24 @@ if (-not $m.Success -or $m.Groups[1].Value -ne $Version) { Fail "ui\whatsnew.js:
 foreach ($l in 'en', 'ru', 'fr') { if ($m.Groups[2].Value -notmatch "\b${l}:\s*\[\s*'") { Fail "ui\whatsnew.js: $Version has no '$l' text" } }
 
 Write-Output "release: $cur -> $Version"
-if ($Check) { Write-Output 'release: checks passed, nothing changed (-Check)'; exit 0 }
+# the OpenRGB haku sets up against the newest there is: only said, a new one is tried with haku before it goes in
+$orgb = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'src\openrgb_app.c')), 'ORGB_VER\s+"([^"]+)"').Groups[1].Value
+try { $new = (Invoke-RestMethod 'https://codeberg.org/api/v1/repos/OpenRGB/OpenRGB/releases/latest' -TimeoutSec 15).tag_name -replace '^release_', '' } catch { $new = '' }
+Write-Output $(if (-not $new) { "release: OpenRGB $orgb is set up; its newest version could not be asked" } elseif ($new -ne $orgb) { "release: OpenRGB $new IS OUT, haku still sets up $orgb (src\openrgb_app.c)" } else { "release: OpenRGB $orgb is the newest" })
+if ($Check) { Write-Output 'release: checks passed, nothing changed (-Check; the tests are run by the release itself)'; exit 0 }
+
+# all the tests, the UI ones in one row as GitHub runs them: run in parts they hid what broke the 0.4.117 build, and a tag
+# that does not build is a version lost. The core ones beside them
+Write-Output 'release: tests'
+$log = Join-Path $env:TEMP 'haku-release'
+$core = Start-Process cmd -ArgumentList '/c', 'tools\sim\run-tests.cmd' -RedirectStandardOutput "$log-core.log" -NoNewWindow -PassThru
+$null = $core.Handle   # without it ExitCode stays empty
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\sim\ui-tests.ps1 -Port 8831 > "$log-ui.log"
+$ui = $LASTEXITCODE
+$core.WaitForExit()
+if ($core.ExitCode) { Select-String -Path "$log-core.log" -Pattern 'FAIL', 'error' | Select-Object -First 20 -ExpandProperty Line; Fail "the core tests failed ($log-core.log)" }
+if ($ui) { Select-String -Path "$log-ui.log" -Pattern 'FAIL', 'failed', 'never finished' | Select-Object -First 20 -ExpandProperty Line; Fail "the UI tests failed ($log-ui.log)" }
+Write-Output 'release: tests passed'
 
 $n = "$($v.Major),$($v.Minor),$($v.Build),0"
 $h = $h -replace 'HAKU_VER_NUM\s+[\d,]+', "HAKU_VER_NUM   $n" -replace 'HAKU_VER_STR\s+"[^"]*"', "HAKU_VER_STR   `"$Version`"" -replace 'HAKU_VER_WSTR\s+L"[^"]*"', "HAKU_VER_WSTR  L`"$Version`""

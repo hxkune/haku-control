@@ -39,6 +39,8 @@ int orgbapp_exe(wchar_t *out, int running) { (void)out; (void)running; return 0;
 int orgbapp_json(char *out, int cap) { (void)out; (void)cap; return 0; }
 void orgbapp_add_new(const orgb_ctl *c, int n) { (void)c; (void)n; }
 void ui_refresh(void) {}
+static unsigned aura_mask; static char aura_loc[128];   // drv_aura.c: what of an ASUS board was asked to show the PC's colours
+void aura_direct(const char *loc, unsigned mask) { aura_mask |= mask; strcpy_s(aura_loc, sizeof(aura_loc), loc); }
 int net_broadcasts(unsigned long *out, int max) { (void)out; (void)max; return 0; }
 int net_addresses(unsigned long *out, int max) { (void)out; (void)max; return 0; }
 
@@ -46,18 +48,27 @@ static int fails;
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL %s\n", what); fails++; } else printf("ok   %s\n", what); } while (0)
 
 #define HOST "127.0.0.1:6799"
-static SOCKET ctl;   // the test's own connection, for the server's counts and its faults
+static SOCKET ctl; static int ctl_bright;   // the test's own connection, for the server's counts and its faults
 
-typedef struct { unsigned custom, mode, leds, zone_leds, last; } counts_t;   // last: the colour it shows, 0xBBGGRR
+// last: the colour it shows, 0xBBGGRR; flashed: frames for a connector that runs its own effect
+typedef struct { unsigned custom, mode, leds, zone_leds, last, flashed; } counts_t;
 static counts_t counts(unsigned idx) {
-    counts_t k = { 99, 99, 99, 99, 99 };
-    unsigned char b[20];
-    Sleep(50);   // the server reads the device's connection on its own thread: what was sent there counted first
-    if (send_pkt(ctl, idx, 9000, NULL, 0) && recv_pkt(ctl, 9000, b, sizeof(b), NULL) == 20) memcpy(&k, b, 20);
+    counts_t k = { 99, 99, 99, 99, 99, 99 };
+    unsigned char b[24];   // (the server answers once it has handled all the other connections sent)
+    if (send_pkt(ctl, idx, 9000, NULL, 0) && recv_pkt(ctl, 9000, b, sizeof(b), NULL) == 24) memcpy(&k, b, 24);
     return k;
 }
-static void fault(unsigned idx, unsigned id, unsigned char v) { send_pkt(ctl, idx, id, &v, 1); Sleep(50); }
-static int active(unsigned idx) { ctrl_t *c = malloc(sizeof(ctrl_t)); int a = read_ctrl(ctl, idx, c) ? c->active : -1; free(c); return a; }
+// asked something after it: when the answer comes the fault is in place
+static void fault(unsigned idx, unsigned id, unsigned char v) {
+    unsigned char b[4];
+    send_pkt(ctl, idx, id, &v, 1); send_pkt(ctl, 0, PKT_REQUEST_CONTROLLER_COUNT, NULL, 0); recv_pkt(ctl, PKT_REQUEST_CONTROLLER_COUNT, b, 4, NULL);
+}
+static int active(unsigned idx) {
+    unsigned char b[4];
+    if (!send_pkt(ctl, 0, 9006, NULL, 0) || recv_pkt(ctl, 9006, b, sizeof(b), NULL) < 0) return -1;   // what the devices sent handled first
+    ctrl_t *c = malloc(sizeof(ctrl_t)); int a = read_ctrl(ctl, idx, c, ctl_bright) ? c->active : -1; free(c);
+    return a;
+}
 
 static ext_dev *dev(int id, int sub) {
     ext_dev *d = calloc(1, sizeof(ext_dev));
@@ -192,8 +203,8 @@ int main(void) {
     fate_checks(); event_checks(); ram_checks();
     unsigned count = 0;
     // the server is started just before (run-tests.cmd) and a slow CI runner may not be listening yet: up to 15 s
-    for (int i = 0; i < 30 && (ctl = orgb_connect(HOST, &count)) == INVALID_SOCKET; i++) Sleep(500);
-    if (ctl == INVALID_SOCKET || count < 14) { printf("FAIL no fake server with --orgb-test on %s\n", HOST); return 1; }
+    for (int i = 0; i < 30 && (ctl = orgb_connect(HOST, &count, &ctl_bright)) == INVALID_SOCKET; i++) Sleep(500);
+    if (ctl == INVALID_SOCKET || count < 15) { printf("FAIL no fake server with --orgb-test on %s\n", HOST); return 1; }
     for (unsigned i = 0; i < count; i++) { fault(i, 9002, i == 9 ? 0 : 1); counts(i); }   // as the server starts, at every run
 
     // Direct: the mode set once and read back, frames only, the same frame not sent again
@@ -330,6 +341,41 @@ int main(void) {
     CHECK(drv_openrgb.open(b) && counts(12).mode == 1, "connectors: mode lost under them, set again");
     done(b, LEAVE_KEEP); done(a, LEAVE_KEEP);
 
+    // a board whose connectors had no LEDs: OpenRGB puts only sized zones in Direct, so the mode is set again for each one
+    // that gets its LEDs later (else its own effect goes on and the frames flash over it), and the others show theirs again
+    counts(14); aura_mask = 0;
+    a = dev(50, 14 + 2 * PART_STEP); b = dev(51, 14 + 3 * PART_STEP);
+    CHECK(drv_openrgb.open(a), "connectors without LEDs: the first opens");
+    frame(a, 1, 0, 0);
+    CHECK(drv_openrgb.open(b), "connectors without LEDs: the second opens");
+    frame(b, 0, 0, 1); frame(a, 1, 0, 0); frame(a, 1, 0, 0);
+    k = counts(14);
+    CHECK(k.mode == 2 && k.flashed == 0, "connectors without LEDs: both in Direct, no frame over a connector's own effect");
+    CHECK(k.zone_leds == 3 && k.last == 0x0000FF, "connectors without LEDs: the first one's steady colour sent again after that, once");
+    // an ASUS board: which of its headers show the PC's colours is told to its controller too (drv_aura.c)
+    CHECK(aura_mask == 3 && strstr(aura_loc, "VID_0B05"), "ASUS board: headers 1 and 2 asked for, by their place among the headers");
+    done(b, LEAVE_KEEP); done(a, LEAVE_KEEP);
+    aura_mask = 0;
+    d = dev(52, 14);
+    CHECK(drv_openrgb.open(d) && aura_mask == (AURA_ONBOARD | 7), "ASUS board as one device: its own LEDs and every header with LEDs");
+    done(d, LEAVE_KEEP);
+
+    // an OpenRGB that knows no protocol versions: the simplest layout, as before
+    fault(1, 9002, 1); fault(1, 9005, 1); ctl_bright = 0;
+    d = dev(53, 1);
+    CHECK(drv_openrgb.open(d) && active(1) == 0 && d->cap == CAP_EFFECTS, "old OpenRGB: opens, Direct");
+    done(d, LEAVE_RESTORE);
+    CHECK(active(1) == 1, "old OpenRGB: its own mode given back");
+    fault(1, 9005, 0); ctl_bright = 1;
+
+    // found in Direct (haku ended by force), its own mode kept by a haku that knew no brightness: given back as the controller describes it
+    fault(13, 9002, 1);
+    cfg_set("dev.54", "orig_mode", "0:0700537461746963000100000030010000000000000000000000000000000000000000000000000000010000000000");
+    d = dev(54, 13);
+    CHECK(drv_openrgb.open(d) && active(13) == 1, "a mode kept by an older haku: opens");
+    done(d, LEAVE_RESTORE);
+    CHECK(active(13) == 0, "a mode kept by an older haku: given back");
+
     // connects (and fails), reconnects and scans, 40 of each on threads of their own: no buffer left per thread
     ext_dev *m = dev(10, 1);
     on_thread(open_once, m);   // the first one's own costs (winsock, the CRT) not counted
@@ -346,9 +392,13 @@ int main(void) {
     counts(1); counts(9);
 
     // a graphics card on its I2C bus (through its driver): 5 frames/s at most; one on USB: as fast as it takes
+    fault(13, 9002, 0); counts(13);
     d = dev(40, 13);
     CHECK(drv_openrgb.open(d) && d->cap == CAP_EFFECTS && d->rate == 5, "graphics card on I2C: Direct, 5 frames/s at most");
+    // its modes have a brightness, which OpenRGB 1.0 wants told right (report 332279afe5: "did not switch to Direct")
+    CHECK(active(13) == 1, "modes with a brightness: Direct taken");
     done(d, LEAVE_RESTORE);
+    CHECK(counts(13).mode == 2 && active(13) == 0, "modes with a brightness: its own mode given back");
     d = dev(41, 2);
     CHECK(drv_openrgb.open(d) && d->rate == 0, "graphics card on USB: no limit of its own");
     done(d, LEAVE_RESTORE);
@@ -377,8 +427,10 @@ int main(void) {
     d = dev(9, 0);
     drv_openrgb.open(d);
     frame(d, 1, 1, 1);
-    send_pkt(d->sock, 0, 9003, NULL, 0); Sleep(100);
-    CHECK(!frame(d, 1, 1, 1), "lost connection: the unchanged frame reports it");
+    send_pkt(d->sock, 0, 9003, NULL, 0);
+    int lost = 0;   // (the server closes it on its own thread: 5 s at most)
+    for (t0 = GetTickCount(); !(lost = !frame(d, 1, 1, 1)) && GetTickCount() - t0 < 5000;) Sleep(5);
+    CHECK(lost, "lost connection: the unchanged frame reports it");
     done(d, LEAVE_KEEP);
 
     closesocket(ctl);
