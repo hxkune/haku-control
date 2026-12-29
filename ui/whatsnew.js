@@ -3,6 +3,19 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.119',
+    en: ['Graphics cards and other devices with the error “its mode did not switch”, such as the Gigabyte RX 9070 XT, should now take haku’s effects.',
+      'ASUS boards: haku asks the board where its ARGB connectors are, so the board’s own effect should no longer flash through haku’s colours.',
+      'A connector whose LED count you have just set no longer flashes with its own effect.',
+      'OpenRGB 1.1 with more supported devices. The copy haku set up is replaced by itself in the background; its lights blink once. An OpenRGB you installed yourself stays as it is.'],
+    ru: ['Видеокарты и другие устройства с ошибкой «режим не переключился», например Gigabyte RX 9070 XT, теперь должны принимать эффекты haku.',
+      'Платы ASUS: haku спрашивает у платы, где её ARGB-разъёмы, поэтому родной эффект платы больше не должен мигать поверх цветов haku.',
+      'Разъём, которому вы только что задали число диодов, больше не мигает своим эффектом.',
+      'OpenRGB 1.1 с поддержкой новых устройств. Копия, которую поставила haku, заменится сама в фоне, её подсветка один раз моргнёт. OpenRGB, который вы установили сами, останется как есть.'],
+    fr: ['Les cartes graphiques et autres appareils en erreur « son mode n’a pas changé », comme la Gigabyte RX 9070 XT, devraient maintenant suivre les effets de haku.',
+      'Cartes mères ASUS : haku demande à la carte où sont ses connecteurs ARGB ; l’effet propre à la carte ne devrait plus clignoter à travers les couleurs de haku.',
+      'Un connecteur dont vous venez de régler le nombre de LED ne clignote plus avec son propre effet.',
+      'OpenRGB 1.1, avec plus d’appareils pris en charge. La copie installée par haku est remplacée toute seule en arrière-plan ; son éclairage clignote une fois. Un OpenRGB que vous avez installé vous-même reste tel quel.'] },
   { v: '0.4.118',
     en: ['Wallpapers (Pro): the Wallpaper Engine tab searches all of Steam, not only the ones you have. Pick one, press Subscribe in Steam, and haku sets it once it has downloaded.',
       'The menu: point at an entry and light in the colours of your effect comes out from under it; a click sends it along the entry.',
