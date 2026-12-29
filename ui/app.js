@@ -2285,11 +2285,45 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y') && !e.target.closest('input:not([type=range]):not([type=checkbox]), textarea, select')) { e.preventDefault(); cmpUndo(k === 'y' || e.shiftKey); }
 });
 
+// ---- explanations (.tp): on the page they would crowd it, so where there is a mouse each one shows beside its name when that
+// is pointed at or reached with the keyboard (style.css). States and errors are never .tp. data-at: whose explanation it is,
+// when that is not the row or field around it or the thing before it
+const TIPS = new Map(), TIP = { on: null, tm: 0 };
+$$('.tp').forEach(p => {
+  const h = p.dataset.at ? $(p.dataset.at) : p.closest('.set-row, .field, .phone-qr') || p.previousElementSibling, F = 'a, button, input, select';
+  TIPS.set(h, [...(TIPS.get(h) || []), p]);
+  if (!h.matches(F) && !h.querySelector(F)) h.tabIndex = 0;
+});
+function tipFor(el) {
+  while (el && !TIPS.has(el)) el = el.parentElement;
+  if (el === TIP.on) return;
+  tipOff(); TIP.on = el;
+  if (el && matchMedia('(hover: hover)').matches) TIP.tm = setTimeout(tipShow, 350, el);
+}
+function tipOff() { clearTimeout(TIP.tm); TIP.on = null; $('#tip').classList.remove('on'); }
+function tipShow(h) {
+  const b = $('#tip'), at = h.matches('.set-row, .field, .phone-qr') && h.querySelector('b, .lbl > span') || h, r = at.getBoundingClientRect();
+  b.textContent = TIPS.get(h).filter(p => p.matches('.tp:not(.hidden)') && p.textContent).map(p => p.textContent).join('\n\n');
+  if (!b.textContent || !r.width) return;
+  b.style.left = Math.max(12, Math.min(innerWidth - b.offsetWidth - 12, r.left)) + 'px';
+  b.style.top = Math.max(8, r.bottom + 9 + b.offsetHeight > innerHeight - 8 ? r.top - b.offsetHeight - 9 : r.bottom + 9) + 'px';
+  b.classList.add('on');
+}
+document.addEventListener('pointerover', e => { if (e.pointerType !== 'touch') tipFor(e.target); });
+document.documentElement.addEventListener('pointerleave', tipOff);
+document.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) tipFor(e.target); });
+document.addEventListener('focusout', tipOff);
+// used, scrolled away or Esc: gone, and back only when pointed at anew
+const tipHush = () => { clearTimeout(TIP.tm); $('#tip').classList.remove('on'); };
+for (const k of ['pointerdown', 'scroll']) document.addEventListener(k, tipHush, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') tipHush(); }, true);
+
 // ---- the settings' backup (backup.c): saved / restored through the PC's own file dialogs
 function updateBackup() {
   const B = S.backup || {}, note = $('#bk-note');
   note.textContent = B.res === 'saved' ? t('bk.saved', B.a, B.b) : B.res === 'restored' ? t('bk.restored', B.a, B.b) :
     B.res ? t('bk.' + B.res) : t('bk.note');
+  note.classList.toggle('tp', !B.res);
   note.classList.toggle('bad', !!B.res && B.res !== 'saved' && B.res !== 'restored');
 }
 $('#bk-save').addEventListener('click', () => send({ cmd: 'backup_save' }));
@@ -5574,6 +5608,7 @@ function updateDiag() {
   $('#help-diag-open').classList.toggle('hidden', D.ok !== 1);
   $('#help-diag-st').textContent = D.busy ? t('diag.busy') : D.ok === 1 ? t('diag.done', D.file) : D.ok === 0 ? t('diag.fail') : '';
   $('#diag-note').textContent = D.busy ? t('diag.busy') : D.ok === 1 ? t('diag.done', D.file) : D.ok === 0 ? t('diag.fail') : t('report.note');
+  $('#diag-note').classList.toggle('tp', !D.busy && D.ok !== 0 && D.ok !== 1);
   if (!REPORT.open) return;
   const busy = !!R.busy;
   if (R.ok === 1 && REPORT.waiting) { REPORT.waiting = false; REPORT.sent = true; $('#report-text').value = ''; }

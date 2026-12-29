@@ -2350,7 +2350,7 @@
       closePresetDialog(); tick(); ok(n(pdlgPreview) === 0 && !PDLG.raf, 'the closed preset window still draws');
     } finally {
       window.requestAnimationFrame = raf; window.cancelAnimationFrame = caf; Q.clear();
-      closePresetDialog(); ANIM.raf = PDLG.raf = 0; previewWake(); showTab('home');
+      closePresetDialog(); ANIM.raf = PDLG.raf = NAVL.raf = 0; previewWake(); showTab('home');
     }
   });
 
@@ -2378,7 +2378,7 @@
       ok(n() === 1, 'animations back on, the loop did not run on: ' + n());
     } finally {
       window.requestAnimationFrame = raf; window.cancelAnimationFrame = caf; Q.clear();
-      motionBack(w); ANIM.raf = 0; previewWake(); showTab('home');
+      motionBack(w); ANIM.raf = NAVL.raf = 0; previewWake(); showTab('home');
     }
   });
 
@@ -2998,6 +2998,27 @@
       await wait(700); ok(tab === 'settings' && !bad.length, 'after quick clicks: ' + tab + ' ' + bad);
       await until(() => named() === 'none', 'the names gone once the change is over');
     } finally { document.startViewTransition = stub; removeEventListener('unhandledrejection', on); motionBack(w); showTab('home'); }
+  });
+
+  test('explanations: off the page, beside their names when pointed at or tabbed to; states stay on the page', async () => {
+    await fresh(); showTab('settings'); setCat('app');
+    const tip = $('#tip'), on = () => tip.classList.contains('on'), over = el => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    ok(matchMedia('(hover: hover)').matches, 'the test browser has no mouse');
+    const lost = $$('.tp').filter(p => ![...TIPS.values()].some(v => v.includes(p)));
+    ok(TIPS.size > 20 && ![...TIPS.keys()].includes(null) && !lost.length, 'explanations with no place: ' + lost.map(p => p.id || p.dataset.i18n));
+    ok(!$$('.tp[role="status"], .tp[role="alert"], .tp.pair-msg').length, 'a state is hidden as an explanation');
+    const row = $('#autostart').closest('.set-row'), p = row.querySelector('.tp');
+    ok(p.offsetWidth <= 1, 'the explanation is still on the page');
+    over(row); await until(on, 'the tip'); ok(tip.textContent === t('autostart.note'), 'the wrong text: ' + tip.textContent);
+    const r = tip.getBoundingClientRect(); ok(r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, 'the tip leaves the window');
+    row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); ok(!on(), 'the tip stays after a press');
+    over(row.querySelector('b')); await wait(450); ok(!on(), 'the tip comes back while the mouse has not left');
+    over($('header')); over(row); await until(on, 'the tip anew');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); ok(!on(), 'Esc does not close the tip'); over($('header'));
+    // what happened is a state: on the page
+    const B = S.backup; S.backup = { res: 'saved', a: 1, b: 2 }; updateBackup();
+    ok(!$('#bk-note').classList.contains('tp') && $('#bk-note').offsetWidth > 1, 'the result of a backup is hidden');
+    S.backup = B; updateBackup(); ok($('#bk-note').classList.contains('tp') === !(B && B.res), 'the explanation of the backup stays on the page');
   });
 
   test('motion: pages, settings cards, dialogs, the sheet and pressed buttons move with a direction, and not at all with animations off', async () => {
@@ -3683,7 +3704,7 @@
       ok(CMP.t > 60 && CMP.t < 70 && +tr.min === 60 && +tr.max === 120 && $('#cdlg-tv').textContent === CMP.t.toFixed(1), 'past a minute, the time goes on: ' + CMP.t + ' in ' + tr.min + '..' + tr.max);
       tr.value = 70; tr.dispatchEvent(new Event('input', { bubbles: true })); ok(CMP.t === 70, 'scrubbed in the second minute: ' + CMP.t);
       $('#cdlg-rs').click(); ok(CMP.t === 0 && +tr.min === 0 && +tr.max === 60, 'from the start: the first minute again');
-      } finally { window.requestAnimationFrame = raf; window.cancelAnimationFrame = caf; Q.clear(); CMP.raf = ANIM.raf = PDLG.raf = 0; previewWake(); cmpWake(); }
+      } finally { window.requestAnimationFrame = raf; window.cancelAnimationFrame = caf; Q.clear(); CMP.raf = ANIM.raf = PDLG.raf = NAVL.raf = 0; previewWake(); cmpWake(); }
       // Before: the applied composition at the same moment, size and colours; nothing sent; an edit shows the draft again
       tr.value = 5; tr.dispatchEvent(new Event('input', { bubbles: true }));
       const v = $('#cdlg-view'), draftPix = pix(), s0 = sent.length;

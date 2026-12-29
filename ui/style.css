@@ -1871,3 +1871,16 @@ main .fan-tile:not(.on):hover { background: linear-gradient(rgba(var(--ink), .07
 .fan-spark .ln { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .fan-panel.stale .fan-spark { opacity: .4; }
 /* ================= end of grain and light */
+
+/* ---- explanations beside their names (app.js, TIPS). Without a mouse, as on the phone, they stay on the page; a screen
+   reader has them in their place either way */
+#tip { position: fixed; z-index: 90; left: 0; top: 0; width: max-content; max-width: min(330px, calc(100vw - 24px)); padding: 10px 13px; border-radius: 11px; font-size: 12.5px; line-height: 1.5; color: var(--text); white-space: pre-line;
+  background: var(--menu); border: 1px solid var(--line2); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); pointer-events: none; visibility: hidden; opacity: 0; translate: 0 -3px; transition: opacity .16s, translate .16s, visibility .16s; }
+#tip.on { visibility: visible; opacity: 1; translate: 0 0; }
+body.calm #tip { transition: none; }
+@media (hover: hover) {
+  .phone-qr .addr-list { margin-top: 10px; }
+  .tp { position: absolute !important; width: 1px; height: 1px; margin: -1px !important; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* a key is being taken: what Esc and Backspace do is needed now */
+  #hotkeys:has(.rec) + .tp { position: static !important; width: auto; height: auto; margin: 14px 0 0 !important; clip-path: none; white-space: normal; }
+}
