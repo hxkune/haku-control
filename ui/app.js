@@ -331,23 +331,49 @@ $('#aidot-form').addEventListener('submit', e => {
   updateAccounts();
 });
 
-// the nav's one plate (style.css draws it from --ny/--nh): a new page retargets it, nothing queues
-function navMark() {
-  const b = $('#nav button.active'), n = $('#nav');
-  n.style.setProperty('--no', b ? 1 : 0);   // Help is no nav page: the plate fades, and comes back from where it was
-  if (!b) return;
-  n.style.setProperty('--ny', b.offsetTop + 'px');  n.style.setProperty('--nh', b.offsetHeight + 'px');
+// the light under the nav's entry pointed at (style.css, --nl): the colours of the effect that is on as they run now, 30 a
+// second while one is pointed at
+const NAVL = { raf: 0, last: 0, end: 0 };
+$$('#nav button').forEach(b => {
+  b.insertAdjacentHTML('afterbegin', '<span class="np" aria-hidden="true"><span class="nf"></span></span><span class="ng" aria-hidden="true"></span>');
+  b.insertAdjacentHTML('beforeend', '<svg class="nav-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>');
+  for (const k of ['pointerenter', 'focus']) b.addEventListener(k, navGlow);
+  // before the page changes: the entry of the page already open gets no light
+  b.addEventListener('click', e => { if (b.dataset.tab && !b.classList.contains('active')) navLight(b, e.detail ? (e.clientX - b.getBoundingClientRect().left) / b.offsetWidth : .3); });
+});
+function navGlow() { NAVL.end = performance.now() + 800; if (!NAVL.raf) NAVL.raf = requestAnimationFrame(navStep); }
+function navStep(now) {
+  NAVL.raf = 0;
+  if (now - NAVL.last >= 33) {
+    NAVL.last = now;
+    const sp = fxOn(), C = sp ? fxPreview(sp.id, sp.pal.map(hex2rgb), (stillMotion() ? 3 : (now - ANIM.t0) / 1000) * sp.spd, 28, sp.get).filter((c, i) => i % 3 === 0) : [];
+    // a dark place of the effect is less light, not black; an effect with no light at all (Off): white
+    if (Math.max(0, ...C.flat()) > .05) $('#nav').style.setProperty('--nl', 'linear-gradient(90deg, ' + C.map(c => { const m = Math.max(...c, .001); return `rgb(${c.map(v => Math.round(Math.min(1, v / m) * 255)).join(' ')} / ${Math.min(1, m).toFixed(2)})`; }).join(', ') + ')');
+    else $('#nav').style.removeProperty('--nl');
+  }
+  if ($('#nav button:is(:hover, :focus-visible)')) NAVL.end = now + 800;   // and while it fades away after
+  if (now < NAVL.end && !stillMotion() && !document.hidden) NAVL.raf = requestAnimationFrame(navStep);
 }
-{ const o = new ResizeObserver(navMark); o.observe($('#nav')); $$('#nav button').forEach(b => o.observe(b)); }   // the window's size, a button that came or went
+// a click: the light runs both ways from the place clicked and goes out
+function navLight(b, x) {
+  if (stillMotion() || !b.querySelector('.np').offsetWidth) return;
+  navGlow();
+  const f = b.querySelector('.nf'), g = b.querySelector('.ng'), w = b.offsetWidth, at = Math.max(0, Math.min(1, x)) * 100 + '%';
+  f.style.setProperty('--x', at); g.style.transformOrigin = at + ' 50%';
+  f.animate([{ '--r': '0px', opacity: 1 }, { '--r': w * .55 + 'px', opacity: .8, offset: .45 }, { '--r': w * 1.2 + 'px', opacity: 0 }], { duration: 760, easing: 'cubic-bezier(.25, .6, .35, 1)' });
+  g.animate([{ scale: '.12 1.2', translate: '0 0', opacity: 1 }, { scale: '1 1', translate: '0 0', opacity: .85, offset: .5 }, { scale: '1 1', translate: '0 0', opacity: 0 }], { duration: 760, easing: 'cubic-bezier(.2, .75, .25, 1)' });
+}
 // where a page comes in from (style.css, page-in): -1, 0 or 1 across and down
 function enterFrom(x, y) { const r = document.documentElement.style; r.setProperty('--inx', x); r.setProperty('--iny', y); }
 // what a click changes the page with, the old one leaving and the new one coming in; at once with animations off or the
 // window in the background. fn runs a frame later: what must read the new page right away calls showTab itself
+let pageVt = null;
 function pageMove(fn) {
-  const c = document.body.classList;
+  const c = document.body.classList, vt = document.documentElement.classList;
   if (!document.startViewTransition || document.hidden || c.contains('calm') || c.contains('idle')) return fn();
-  const v = document.startViewTransition(fn);
-  v.ready.catch(() => { }); v.finished.catch(() => { });   // another click cuts it short
+  vt.add('vt');
+  const v = pageVt = document.startViewTransition(fn), end = () => { if (pageVt === v) vt.remove('vt'); };
+  v.ready.catch(() => { }); v.finished.then(end, end);   // another click cuts it short, and keeps the names for its own
 }
 // one of a row of tabs clicked: from the side it is on
 function tabMove(b, fn) {
@@ -370,7 +396,7 @@ function showTab(p) {
   $$('#nav button').forEach(b => { const on = b.dataset.tab === p; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   $$('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + p));
   const hb = $('#help-btn'); hb.classList.toggle('on', p === 'help'); if (p === 'help') hb.setAttribute('aria-current', 'page'); else hb.removeAttribute('aria-current');   // Help is in the header, not the nav
-  navMark(); buildCatalog(true);
+  buildCatalog(true);
   const m = $('main'); m.scrollTop = Math.min(tabScroll[p] || 0, Math.max(0, m.scrollHeight - m.clientHeight));
   updateAccounts(); updateChips();
   $('#nav button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // the bottom bar of a narrow window scrolls
@@ -2455,10 +2481,12 @@ function stageOn(id) {   // an effect of the library's list, or '': by its id, f
   if (id) { cap.querySelector('b').textContent = fxName(id); cap.querySelector('small').textContent = t('short.' + id); }
   previewWake();
 }
+// the look that is on
+function fxOn() { const P = activePreset(); return fxSpec({ dataset: P ? { preset: P.id } : { id: S.effect } }); }
 function drawStage(now, time, calm) {
   const home = tab === 'home', cvs = $(home ? '#home-stage' : '#fx-stage canvas'), r = cvs.getBoundingClientRect();
   if (!r.width || r.bottom <= 0 || r.top >= innerHeight) return;
-  const P = activePreset(), sp = (home ? TRY.on : STAGE.hov && fxSpec({ dataset: { id: STAGE.hov } })) || fxSpec({ dataset: P ? { preset: P.id } : { id: S.effect } });
+  const sp = (home ? TRY.on : STAGE.hov && fxSpec({ dataset: { id: STAGE.hov } })) || fxOn();
   if (!sp) return;
   fitCanvas(cvs);
   const sig = sp.id + sp.pal;
@@ -2506,7 +2534,8 @@ function sizeCanvases() {
     const w = c.clientWidth, h = c.id === 'hero' ? c.parentElement.clientHeight : c.closest('#sheet') ? Math.min(220, +c.dataset.h) : +c.dataset.h;
     if (!w) continue;
     c.style.height = h + 'px';
-    c.width = w * devicePixelRatio; c.height = h * devicePixelRatio;
+    const pw = Math.floor(w * devicePixelRatio), ph = Math.floor(h * devicePixelRatio);
+    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }   // setting it wipes the picture, which a fade still needs
   }
   drawAll();
 }
@@ -3148,6 +3177,7 @@ function drawHero() {
   HERO.t = now; HERO.moving = false;
   heroHeight();
   const c = cvs.getContext('2d'), W = cvs.width, H = cvs.height, d = devicePixelRatio;
+  for (const h of HERO.hits) if (h.k !== 'group') fadeNote(cvs, h.key, h, h.x, h.y, h.w, h.h);
   c.clearRect(0, 0, W, H);
   const { tiles, frames } = heroLayout(W / d), calm = document.body.classList.contains('calm'), hits = [], ghits = [];
   HERO.pos = HERO.pos || {};
@@ -3214,6 +3244,7 @@ function drawHero() {
     }
     const cut = tileLabel(c, it.name, x + 8 * d, y + h - 12 * d, w - 16 * d, hot);
     c.restore();
+    if (fadeOver(c, it.key, x, y)) HERO.moving = true;
     hits.push({ key: it.key, k: it.k, i: it.i, id: it.id, slot: it.slot, zone: it.zone, fan: it.fan, name: it.name, cut, group: T.group || 0, x, y, w, h });
   }
   hits.push(...ghits);   // a device in a group is found before its group
@@ -3482,7 +3513,7 @@ function heroPowerButton(c, h) {
   if (!p) { h.pw = null; return; }
   const d = devicePixelRatio, r = 8 * d, x = h.x + h.w - r - 7 * d, y = h.y + r + 7 * d;
   h.pw = { x, y, r, on: p.on };
-  const hot = HERO.hoverPw === h.key, show = hot ? 1 : HERO.hover === h.key ? .85 : p.on ? .28 : .7;
+  const hot = HERO.hoverPw === h.key, show = heroAnim('p:' + h.key, hot ? 1 : HERO.hover === h.key ? .85 : p.on ? .28 : .7);
   c.save(); c.globalAlpha = show;
   const q = r * 0.5;
   c.beginPath(); c.arc(x, y, r, 0, 7);
@@ -3700,20 +3731,50 @@ $('#hero-edit').addEventListener('click', e => {
 });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#hero-menu, #hero-edit')) $('#hero-menu').classList.add('hidden'); });
 
-function drawCanvas(id, fn) {
+// ---- a light switched on or off: its picture passes from what it showed to what it shows now, never in one frame. The
+// core's colours come after the switch, so for a while after it a picture going dark or lighting up fades as well
+const PWF = {}, PWF_MS = 600;
+let pwfRaf = 0;
+const shines = h => (h.k !== 'ext' || (d => !!d && !!d.enabled && !!d.online)(S.ext.devs[h.i])) && itemCols(h).some(c => lit(c) && Math.max(...hex2rgb(c)) > 12);
+const pwfSoon = () => { for (const f of Object.values(PWF)) f.arm = performance.now() + 4000; };   // all the lights are about to change
+function fadeNote(cvs, key, h, x, y, w, hh) {   // before the canvas is cleared: the old picture is still on it
+  const p = devicePower(h); if (!p || w < 1 || hh < 1) return;
+  const now = performance.now(), f = PWF[key] || (PWF[key] = { arm: 0 }), on = p.on && S.effect !== 'off', l = shines(h);
+  const flip = f.on !== undefined && f.on !== on, go = flip || (f.on !== undefined && now < f.arm && f.lit !== l);
+  f.on = on; f.lit = l;
+  if (!go) return;
+  f.arm = l === on ? 0 : flip ? now + 4000 : f.arm;
+  if (stillMotion()) return;
+  f.img = document.createElement('canvas'); f.img.width = Math.ceil(w); f.img.height = Math.ceil(hh); f.t = now;
+  f.img.getContext('2d').drawImage(cvs, -Math.floor(x), -Math.floor(y));
+}
+function fadeOver(c, key, x, y) {   // the new picture is drawn: the old one goes out as it comes in; true while it lasts
+  const f = PWF[key]; if (!f || !f.img) return false;
+  const p = (performance.now() - f.t) / PWF_MS, k = p * p * (3 - 2 * p), w = f.img.width, h = f.img.height;
+  if (p >= 1 || stillMotion()) { f.img = null; return false; }
+  x = Math.floor(x); y = Math.floor(y);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.beginPath(); c.rect(x, y, w, h); c.clip();
+  c.globalCompositeOperation = 'destination-in'; c.fillStyle = `rgba(0,0,0,${k})`; c.fillRect(x, y, w, h);
+  c.globalCompositeOperation = 'lighter'; c.globalAlpha = 1 - k; c.drawImage(f.img, x, y);
+  c.restore();
+  return true;
+}
+function drawCanvas(id, fn, h) {   // h: the light it shows
   const cvs = $(id); if (!cvs || !cvs.width || !cvs.offsetParent) return;
   const c = cvs.getContext('2d');
+  if (h) fadeNote(cvs, id, h, 0, 0, cvs.width, cvs.height);
   c.clearRect(0, 0, cvs.width, cvs.height);
   fn(c, 0, 0, cvs.width, cvs.height);
+  if (h && fadeOver(c, id, 0, 0) && !pwfRaf) pwfRaf = requestAnimationFrame(() => { pwfRaf = 0; drawAll(); });
 }
 
 function drawAll() {
   const sh = SHEET.kind;   // the device sheet shows the device's own live canvas
   if (tab === 'home') drawHero();
-  if (tab === 'devices') CATV.forEach(h => drawCanvas('#cat-live-' + h.key, h.draw));
-  if (sh === 'ram' || sh === 'gpu') { drawCanvas('#live-ram', drawRam); drawCanvas('#live-gpu', drawGpu); }
-  if (sh === 'nano') drawCanvas('#live-nano', (c, x, y, w, h) => drawNano(c, x, y, w, h, curNano() || {}));
-  if (sh === 'ext') S.ext.devs.forEach((d, k) => drawCanvas('#dev-live-' + d.id, (c, x, y, w, h) => drawExt(c, x, y, w, h, k)));
+  if (tab === 'devices') CATV.forEach(h => drawCanvas('#cat-live-' + h.key, h.draw, h));
+  if (sh === 'ram' || sh === 'gpu') { drawCanvas('#live-ram', drawRam, { k: 'ram' }); drawCanvas('#live-gpu', drawGpu, { k: 'gpu' }); }
+  if (sh === 'nano') drawCanvas('#live-nano', (c, x, y, w, h) => drawNano(c, x, y, w, h, curNano() || {}), curNano() && { k: 'nano', slot: curNano().slot });
+  if (sh === 'ext') S.ext.devs.forEach((d, k) => drawCanvas('#dev-live-' + d.id, (c, x, y, w, h) => drawExt(c, x, y, w, h, k), { k: 'ext', i: k }));
   if (sh === 'bulb') S.bulbs.forEach((b, i) => {
     const o = $('#bulb-orb-' + i); if (!o) return;
     const col = F.bulbs[i], on = lit(col) && b.online;
@@ -4259,7 +4320,9 @@ function buildCatalog(fresh) {
   // FLIP: a tile that stays slides to its new place, a new one fades in; not on the page's own entrance or with motion off
   const was = {}, flip = !fresh && g.dataset.html !== undefined && !document.body.classList.contains('calm');
   if (flip) $$('.cat-tile', g).forEach(el => { was[el.dataset.key] = el.getBoundingClientRect(); });
+  const pics = $$('canvas.live', g);
   g.dataset.html = html; g.innerHTML = html;
+  for (const c of pics) { const n = document.getElementById(c.id); if (n && n.dataset.h === c.dataset.h) n.replaceWith(c); }   // a row's picture stays: it fades by itself
   if (flip) $$('.cat-tile', g).forEach(el => {
     const r = was[el.dataset.key], n = el.getBoundingClientRect();
     if (!r) el.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
@@ -5712,10 +5775,9 @@ const WALL_F = {
     type: ['', 'Scene', 'Video', 'Web'], res: ['', '1080', '1440', '2160'] },
   pc: { shape: ['', 'tall'] },
 };
-let WALL_STEAM = false;   // the search over all of Steam: true once api/steam-walls.php is live on the site with its key; till then only the downloaded ones
-const weMine = () => !WALL_STEAM || !!WALL_Q.we.where;
+const weMine = () => !!WALL_Q.we.where;   // only the downloaded ones, not all of Steam's Workshop
 const WALL_Q = { wh: { q: '' }, we: { q: '' }, pc: { q: '' }, again: false };
-const wallF = src => Object.keys(WALL_F[src]).filter(k => src !== 'we' || (k !== 'where' || WALL_STEAM) && (k !== 'res' || !weMine()));   // a downloaded one does not say its size
+const wallF = src => Object.keys(WALL_F[src]).filter(k => src !== 'we' || k !== 'res' || !weMine());   // a downloaded one does not say its size
 const wallAsk = src => { const o = { src, q: WALL_Q[src].q.trim() }; wallF(src).forEach(k => { o[k] = WALL_Q[src][k] || ''; }); if (src === 'we' && weMine()) o.where = 'mine'; return o; };
 function wallBar(src, locked) {
   $('#walls-q-bar').classList.toggle('hidden', locked);
@@ -5959,10 +6021,54 @@ function homeRail() {
   const fav = favs(), L = [...fxCards().filter(e => fav.includes(e.id)).map(e => ['id', e.id, fxName(e.id)]), ...presets().map(P => ['preset', P.id, P.name]),
     ...BUILTIN.map(B => ['builtin', B.id, t('bp.' + B.id)]), ...fxCards().filter(e => !fav.includes(e.id) && !FX_NEEDS[e.id] && e.id !== 'custom').map(e => ['id', e.id, fxName(e.id)])];
   const html = L.map(([k, v, n]) => `<button class="fx" type="button" data-${k}="${esc(v)}"><b>${esc(n)}</b></button>`).join(''), R = $('#home-rail');
-  if (R.dataset.html !== html) { R.dataset.html = html; R.innerHTML = html; R.dataset.at = ''; markEffect(); previewWake(); }
+  if (R.dataset.html !== html) { R.dataset.html = html; R.innerHTML = html; R.dataset.at = ''; markEffect(); previewWake(); waveSoon(); railEnds(); }
   // the one that is on comes into sight, once each time it changes and never under the pointer
   const on = R.querySelector('.on');
-  if (on && R.clientWidth && R.dataset.at !== on.textContent && !R.matches(':hover')) { R.dataset.at = on.textContent; R.scrollLeft = on.offsetLeft - R.clientWidth / 2 + on.offsetWidth / 2; }
+  if (on && R.clientWidth && R.dataset.at !== on.textContent && !R.matches(':hover')) { const first = !R.dataset.at; R.dataset.at = on.textContent; railTo(on.offsetLeft - R.clientWidth / 2 + on.offsetWidth / 2, first); }
+}
+// the row glides to x; a wheel, a finger or another click takes it over
+const RAIL = { raf: 0 };
+function railTo(x, now) {
+  const R = $('#home-rail'), a = R.scrollLeft, b = Math.max(0, Math.min(R.scrollWidth - R.clientWidth, x)), t0 = performance.now(), ms = 420 + Math.min(260, Math.abs(b - a) / 3);
+  cancelAnimationFrame(RAIL.raf);
+  if (now || stillMotion() || document.hidden) { R.scrollLeft = b; return; }
+  const step = () => {
+    const p = Math.min(1, (performance.now() - t0) / ms), e = p < .5 ? 4 * p * p * p : 1 - (2 - 2 * p) ** 3 / 2;
+    R.scrollLeft = a + (b - a) * e;
+    if (p < 1) RAIL.raf = requestAnimationFrame(step);
+  };
+  RAIL.raf = requestAnimationFrame(step);
+}
+function railEnds() {
+  const R = $('#home-rail');
+  $('#rail-prev').setAttribute('aria-disabled', R.scrollLeft < 2); $('#rail-next').setAttribute('aria-disabled', R.scrollLeft > R.scrollWidth - R.clientWidth - 2);
+}
+// the names swell under the pointer, the nearest most, like a wave going along the row: k is how much of it there is,
+// x where its top is (in the window), REACH how many names to a side. Each makes room for the others and the name pointed at stays under the pointer
+const WAVE = { k: 0, to: 0, x: 0, tx: 0, raf: 0, t: 0, GROW: .42, REACH: 2.7 };
+function waveSoon() { if (!WAVE.raf && (WAVE.k || WAVE.to)) { WAVE.t = performance.now(); WAVE.raf = requestAnimationFrame(waveStep); } }
+function waveAt(x) { if (stillMotion()) return; if (!WAVE.k) WAVE.x = x; WAVE.tx = x; WAVE.to = 1; waveSoon(); }
+function waveOff() { WAVE.to = 0; waveSoon(); }
+function waveStep() {
+  const W = WAVE, now = performance.now(), dt = Math.min(50, now - W.t), R = $('#home-rail'), B = [...R.children];
+  W.raf = 0; W.t = now;
+  W.k += (W.to - W.k) * (1 - Math.exp(-dt / 85)); W.x += (W.tx - W.x) * (1 - Math.exp(-dt / 50));
+  if (stillMotion() || !R.clientWidth) W.k = W.to = 0;
+  if (Math.abs(W.to - W.k) < .004) W.k = W.to;
+  if (!W.k) { B.forEach(b => { b.style.scale = b.style.translate = ''; }); return; }
+  const P = W.x - R.getBoundingClientRect().left + R.scrollLeft;
+  const at = B.map(b => ({ l: b.offsetLeft, w: b.offsetWidth })), mid = i => at[i].l + at[i].w / 2;
+  // the top as a place between two names, so a long name's neighbours swell like a short one's
+  const n = at.findIndex((a, i) => mid(i) > P), top = n < 0 ? at.length - 1 : n ? n - 1 + (P - mid(n - 1)) / (mid(n) - mid(n - 1)) : 0;
+  at.forEach((a, i) => { a.s = 1 + W.GROW * W.k * Math.cos(Math.min(1, Math.abs(i - top) / W.REACH) * Math.PI / 2) ** 2; });
+  // how far the names left of the pointer's place push it to the right: that much the whole row moves back
+  let back = 0, sum = 0;
+  for (const a of at) back += a.w * (a.s - 1) * Math.max(0, Math.min(1, (P - a.l) / a.w));
+  at.forEach((a, i) => {
+    B[i].style.scale = a.s.toFixed(4); B[i].style.translate = (sum - back + a.w * (a.s - 1) / 2).toFixed(2) + 'px';
+    sum += a.w * (a.s - 1);
+  });
+  if (W.k !== W.to || Math.abs(W.tx - W.x) > .3) waveSoon();
 }
 {
   const R = $('#home-rail'), tile = e => e.target.closest('.fx');
@@ -5970,17 +6076,24 @@ function homeRail() {
     if (e.pointerType !== 'mouse') return;
     clearTimeout(TRY.wait); const b = tile(e); if (b) TRY.wait = setTimeout(() => tryOn(b), TRY.on ? 40 : 120);
   });
-  R.addEventListener('pointerleave', () => tryOn(null));
-  R.addEventListener('focusin', e => { const b = tile(e); if (b && b.matches(':focus-visible')) tryOn(b); });
-  R.addEventListener('focusout', () => tryOn(null));
-  R.addEventListener('scroll', previewWake, { passive: true });
+  R.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') waveAt(e.clientX); });
+  R.addEventListener('pointerleave', () => { tryOn(null); waveOff(); });
+  R.addEventListener('focusin', e => { const b = tile(e); if (b && b.matches(':focus-visible')) { tryOn(b); const r = b.getBoundingClientRect(); waveAt(r.left + r.width / 2); } });
+  R.addEventListener('focusout', () => { tryOn(null); waveOff(); });
+  R.addEventListener('scroll', () => { previewWake(); waveSoon(); railEnds(); }, { passive: true });
+  for (const k of ['wheel', 'pointerdown']) R.addEventListener(k, () => cancelAnimationFrame(RAIL.raf), { passive: true });
+  new ResizeObserver(railEnds).observe(R);
   R.addEventListener('click', e => {
     const b = tile(e); if (!b) return;
     const D = b.dataset;
     if (D.preset) { const P = presets().find(x => x.id === +D.preset); if (P) presetPick(P); } else if (D.builtin) builtinApply(BUILTIN.find(x => x.id === D.builtin)); else fxPick(D.id);
     tryOn(null); updateHome();
   });
-  [['prev', -1], ['next', 1]].forEach(([k, s]) => $('#rail-' + k).addEventListener('click', () => R.scrollBy({ left: s * R.clientWidth * .8, behavior: stillMotion() ? 'auto' : 'smooth' })));
+  [['prev', -1], ['next', 1]].forEach(([k, s]) => $('#rail-' + k).addEventListener('click', () => {
+    // about a rowful on, stopping where a name begins
+    const x = R.scrollLeft + s * R.clientWidth * .75, L = [...R.children].map(b => b.offsetLeft - 24);
+    railTo(L.length ? L.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a) : x);
+  }));
 }
 function updateHome() {
   const none = !S.ext.devs.length && !S.bulbs.length && !nanoCtls().length && !S.sticks && !S.msi && !(S.fans || {}).on && !llOn();
@@ -6788,12 +6901,12 @@ if (wv) wv.addEventListener('message', e => {
     sizeCanvases();
     if (!wzShown && cv('general', 'welcome', '0') === '1') wizard(true);
     whatsNewCheck();
-    if (!shownSent) { shownSent = 1; requestAnimationFrame(() => requestAnimationFrame(() => send({ cmd: 'shown' }))); }   // drawn once: the window may unfold (unfold.cpp)
+    if (!shownSent) { shownSent = 1; requestAnimationFrame(() => requestAnimationFrame(() => send({ cmd: 'shown' }))); }   // drawn once: the window may be seen (ui_web.cpp unseen)
   }
 });
 
 $('#bright').addEventListener('input', e => { undoPush('', 'br', S.brightness); $('#bright-val').textContent = e.target.value + '%'; send({ cmd: 'brightness', v: +e.target.value }); });
-$('#power').addEventListener('click', () => { send({ cmd: 'power' }); });
+$('#power').addEventListener('click', () => { pwfSoon(); send({ cmd: 'power' }); });
 // off in N minutes (the core keeps the time; the last minute fades out)
 function updateOffTimer() {
   const s = S.off_in || 0, sel = $('#off-sel');

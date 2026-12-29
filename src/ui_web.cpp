@@ -27,6 +27,7 @@ using Microsoft::WRL::ComPtr;
 
 #define FRAME_TIMER  1
 #define STATUS_TIMER 2
+#define SHOW_TIMER   3
 #define WM_UI_REFRESH (WM_APP + 10)
 
 static HWND wnd;
@@ -121,6 +122,13 @@ static std::string field(const std::string &js, const char *key) {
     return out;
 }
 
+// a window just opened stays unseen (cloaked: it draws all the same) until its page has drawn itself, then is there at
+// once: no empty dark window first, no opening animation. A page that does not come: shown anyway (SHOW_TIMER)
+static void unseen(BOOL on) {
+    if (!wnd) return;
+    DwmSetWindowAttribute(wnd, 13 /* DWMWA_CLOAK */, &on, sizeof(on));
+    DwmSetWindowAttribute(wnd, 3 /* DWMWA_TRANSITIONS_FORCEDISABLED */, &on, sizeof(on));
+}
 // the title bar blends into the page: its theme's background ([general] theme = dark / grey / light)
 static void title_bar(const char *theme) {
     if (!wnd) return;
@@ -254,7 +262,7 @@ static const char *pick_file(const std::string &req, bool pictures) {
 static void on_message(const std::string &js) {
     std::string cmd = field(js, "cmd");
     if (cmd == "hello") { page_ready = true; send_state(); post_focus(seen); post_go(); }
-    else if (cmd == "shown") unfold_page();
+    else if (cmd == "shown") unseen(FALSE);
     else if (cmd == "get") send_state();
     else if (cmd == "frames") { bool was = live_view; live_view = field(js, "live") == "1"; if (live_view && !was && !IsIconic(wnd)) post_frame(); }   // the picture at once, not at the next tick
     else if (cmd == "effect") { std::string id = field(js, "id"); app_fx_recent(id.c_str()); app_set_effect(effect_index(id.c_str())); post_status(); }
@@ -613,6 +621,7 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_SETFOCUS: if (ctrl) ctrl->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); return 0;
     case WM_TIMER:
+        if (wp == SHOW_TIMER) { KillTimer(h, SHOW_TIMER); unseen(FALSE); return 0; }
         if (!page_ready) return 0;
         if (wp == FRAME_TIMER) {   // 20 a second, 2.5 for the glow alone, none out of sight
             static unsigned n;
@@ -620,7 +629,7 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             post_frame();
         }
         if (wp == STATUS_TIMER && !IsIconic(h)) {
-            static int hid;   // covered for 3 s: not for a window dragged across, nor while it still unfolds
+            static int hid;   // covered for 3 s: not for a window dragged across, nor while it is still unseen
             hid = in_sight(h) ? 0 : hid + 1;
             if (!hid || hid >= 3) set_seen(!hid);
             post_status();
@@ -638,7 +647,7 @@ static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY:
-        KillTimer(h, FRAME_TIMER); KillTimer(h, STATUS_TIMER);
+        KillTimer(h, FRAME_TIMER); KillTimer(h, STATUS_TIMER); KillTimer(h, SHOW_TIMER);
         cfg_save_if_dirty();
         page_ready = false;
         if (ctrl) ctrl->Close();
@@ -731,12 +740,13 @@ extern "C" void ui_open(HINSTANCE inst) {
     title_bar(cfg_get("general", "theme", "dark"));
     SendMessageW(wnd, WM_SETICON, ICON_SMALL, (LPARAM)app_icon(0));
     SendMessageW(wnd, WM_SETICON, ICON_BIG, (LPARAM)app_icon(1));
-    unfold_begin(wnd);
+    unseen(TRUE);
     ShowWindow(wnd, SW_SHOW);
     bring_to_front();
     create_webview();
     SetTimer(wnd, FRAME_TIMER, 50, NULL);
     SetTimer(wnd, STATUS_TIMER, 1000, NULL);
+    SetTimer(wnd, SHOW_TIMER, 2500, NULL);
 }
 
 extern "C" void ui_open_at(HINSTANCE inst, const char *to) {

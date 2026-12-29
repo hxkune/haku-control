@@ -1020,7 +1020,6 @@ input[type=text], .own-item, .sw, .addr {
   .fx canvas { transition: filter .25s; }
 
   nav button svg, nav button i { transition: transform .22s cubic-bezier(.25, .8, .3, 1), color .22s; }
-  nav button:hover svg { transform: translateX(2px); }
   nav button:hover i { color: var(--muted); }
 
   .chip:hover { border-color: var(--line2); --lc: var(--line2); color: var(--text); }
@@ -1413,12 +1412,12 @@ nav #notes-n:not(:empty) { min-width: 18px; padding: 0 5px; border-radius: 5px;
 
 /* ================= selections: a quiet fill, no colour; the colour on screen is the lights themselves */
 @media (min-width: 701px) {
-  nav button.active { background: rgba(var(--ink), .07); color: var(--text); }
+  nav button.active { background: none; color: var(--text); }
   nav button.active i { color: var(--muted); }
 }
 /* a short window: the pages scroll, brightness, power and the timer stay in view below them; Help and Settings at the bottom */
 @media (min-width: 701px) {
-  nav { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; padding-bottom: 6px; }   /* never sideways: a released button springs a little past its width */
+  nav { flex: 1 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; padding-bottom: 14px; }   /* never sideways: a released button springs a little past its width */
   nav .nav-end { margin-top: auto; }
   nav > * { flex: none; }
   .side-foot { flex: none; padding-top: 12px; }
@@ -1462,12 +1461,17 @@ button.chip { font: inherit; font-size: 12px; background: none; }
 .home-sum .btn-row { margin: 0; }
 .home-sum .what b { font: 600 17px var(--display); }
 /* the row of looks: scrolls sideways; its ends fade so it reads as going on */
-.home-rail { display: flex; gap: 8px; margin: 14px -20px -4px; padding: 3px 56px 4px 20px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 20px;
-  -webkit-mask: linear-gradient(90deg, transparent, #000 20px calc(100% - 56px), transparent); mask: linear-gradient(90deg, transparent, #000 20px calc(100% - 56px), transparent); }
+.home-rail { position: relative; display: flex; gap: 8px; flex: 1; min-width: 0; padding: 16px 24px 5px; overflow-x: auto; scrollbar-width: none; scroll-padding: 24px;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 24px calc(100% - 24px), transparent); mask: linear-gradient(90deg, transparent, #000 24px calc(100% - 24px), transparent); }
 .home-rail::-webkit-scrollbar { display: none; }
-.home-rail .fx { flex: 0 0 132px; min-height: 84px !important; padding: 12px 14px; scroll-snap-align: start; background-color: rgba(var(--ink), .035); }
+.home-rail .fx { flex: 0 0 132px; min-height: 84px !important; padding: 12px 14px; background-color: rgba(var(--ink), .035); }
 .home-rail .fx b { position: relative; z-index: 1; font-size: 13px; }
-.rail-go { min-width: 34px; font-size: 16px; line-height: 1; }
+/* on both sides of the names; dimmed where there is nothing more */
+.rail-row { display: flex; align-items: flex-end; gap: 2px; margin: auto -12px -6px; }
+.rail-go { flex: none; display: grid; place-items: center; width: 32px; height: 34px; margin-bottom: 5px; padding: 0; border: 0; border-radius: 17px; background: none; color: var(--text); transition: opacity .2s, background .15s; }
+.rail-go svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rail-go:hover { background: rgba(var(--ink), .08); }
+.rail-go[aria-disabled="true"] { opacity: .25; background: none; cursor: default; }
 @media (hover: none) { .rail-go { display: none; } }
 @media (max-width: 700px) { .home-rail .fx { flex-basis: 116px; } .home-fx .rail-go { display: none; } }
 .home-cool { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
@@ -1597,16 +1601,6 @@ header .prof-menu { left: auto; right: 0; }
   header .prof-menu { left: 0; right: auto; }
 }
 
-/* ---- the nav: one plate lies under the page shown and glides to the next one (app.js sets --ny/--nh/--no); nothing queues.
-   A layer of its own moved by transform: as a background it stepped by whole pixels and shook */
-@media (min-width: 701px) {
-  nav { position: relative; isolation: isolate; }
-  nav::before { content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: var(--nh, 0px); transform: translateY(var(--ny, 0px)); opacity: var(--no, 0); will-change: transform; pointer-events: none;
-    background: rgba(var(--ink), .08); border-radius: var(--r);
-    transition: transform .5s cubic-bezier(.22, 1, .36, 1), opacity .3s; }
-  nav button svg { transition: transform .22s cubic-bezier(.25, .8, .3, 1), color .4s, filter .4s; }   /* the light goes from one icon to the other with it */
-  body.calm nav::before, body.calm nav button svg { transition: none; }
-}
 
 /* a low window (660 px is the least): the whole menu fits without scrolling */
 @media (min-width: 701px) and (max-height: 760px) {
@@ -1697,10 +1691,12 @@ body.calm details::details-content { transition: none; }
    in from the side it lies on (both at once is text over text); --inx/--iny say which. The browser moves two pictures of main, so a page that is still building
    itself holds nothing up. Only main takes part: the side bar, the header's buttons and what is behind stay as they are */
 :root { view-transition-name: none; }
-main { view-transition-name: page; }
-header { view-transition-name: head; }
-header h1 { view-transition-name: title; }
-@media (max-width: 700px) { .side { view-transition-name: side; } }   /* the bottom bar lies over main */
+/* named only while a page changes (.vt, app.js pageMove): a name on main cuts the header's glass off from what lies
+   behind main, and the text under it shows sharp */
+.vt main { view-transition-name: page; }
+.vt header { view-transition-name: head; }
+.vt header h1 { view-transition-name: title; }
+@media (max-width: 700px) { .vt .side { view-transition-name: side; } }   /* the bottom bar lies over main */
 ::view-transition { pointer-events: none; }
 ::view-transition-group(*) { animation: none; }
 ::view-transition-old(page), ::view-transition-old(title) { animation: page-out .11s ease-out both; }
@@ -1720,13 +1716,13 @@ header h1 { view-transition-name: title; }
 .brand .word { display: none; }
 .side { padding-top: 20px; padding-inline: 12px; }
 @media (min-width: 701px) {
-  nav { gap: 1px; }
+  nav { gap: 4px; }
   nav button { padding: 0 10px; height: 32px; gap: 10px; border-radius: 6px; border: 0; }
   nav button span { font-size: 13px; }
-  nav button:hover { background: rgba(var(--ink), .045); color: var(--text); }
+  nav button:hover { background: none; color: var(--text); }
   main { padding-top: 0; scroll-padding-top: 72px; }   /* what is jumped to stops under the header, not behind it */
   /* the header stays, and what scrolls under it shows through as blurred light. The glass is the header itself: a
-     ::before would see only the header, whose view-transition-name shuts it off from the page */
+     ::before would see only the header */
   header { position: sticky; top: 0; z-index: 20; height: 56px; margin: 0 -36px 24px; padding: 0 36px; border-bottom: 1px solid var(--line);
     background: color-mix(in srgb, var(--bg) 50%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5); }
   header h1 { font: 600 15px var(--font); letter-spacing: -.005em; }
@@ -1786,13 +1782,41 @@ h3, .fx-head, .fx b { font: 600 13.5px var(--font); }
 }
 body::before, body::after { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: var(--sky); }
 /* only behind the page: the side bar and the cards are solid. None where the light falls, more of it down into the dark */
-body::after { background: var(--grain); -webkit-mask-image: linear-gradient(transparent 8%, rgba(0, 0, 0, .35) 45%, #000); mask-image: linear-gradient(transparent 8%, rgba(0, 0, 0, .35) 45%, #000); }
+body::after { background: var(--grain); -webkit-mask-image: linear-gradient(transparent 8%, rgba(0, 0, 0, .3) 45%, rgba(0, 0, 0, .45)); mask-image: linear-gradient(transparent 8%, rgba(0, 0, 0, .3) 45%, rgba(0, 0, 0, .45)); }
 main .card:not(.hero, .mood, .fan-tile.on), main .cat-grid.list { border-color: transparent; background: var(--lit) padding-box, linear-gradient(var(--panel), var(--panel)) padding-box, var(--edge) border-box, var(--panel); }
 main .card:not(.mood), main .cat-grid.list, .sheet, .card.pdlg { border-radius: var(--tile); }
 main .fan-tile:not(.on):hover { background: linear-gradient(rgba(var(--ink), .07), rgba(var(--ink), .07)), var(--panel); }
 .btn.primary, .power.off { background: linear-gradient(180deg, #f2f2f2, #d6d6d6); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
 :root[data-theme="light"] :is(.btn.primary, .power.off) { background: linear-gradient(180deg, #3b3b3b, #181818); }
-@media (min-width: 701px) { nav button.active { background: linear-gradient(90deg, rgba(var(--ink), .05), rgba(var(--ink), .06) 45%, rgba(var(--ink), .13)); box-shadow: inset 0 1px 0 rgba(var(--ink), .05), inset -1px 0 0 rgba(var(--ink), .4); } }
+/* ---- the nav: the open page lies on a plate. Pointed at, an entry gets one too, light in the colours of the effect
+   that is on comes out from under it, and an arrow; a click sends the light along the plate from the place clicked, then
+   nothing is left but the plate (app.js navLight). .np the plate, .nf the light along it, .ng the light under it */
+@property --r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.np, .ng, .nav-go { display: none; }
+@media (min-width: 701px) {
+  nav { --nl: linear-gradient(90deg, rgba(var(--ink), .85), rgb(var(--ink)) 50%, rgba(var(--ink), .85)); }
+  nav button { position: relative; isolation: isolate; }
+  nav button:not(.gone) { overflow: visible; }
+  nav button > :is(svg, span):not(.np, .ng, .nav-go) { transition: translate .32s cubic-bezier(.22, 1, .36, 1); }
+  nav :is(.np, .ng, .nf) { position: absolute; display: block; pointer-events: none; }
+  .np { z-index: -1; inset: 0; border-radius: 7px; overflow: hidden; opacity: 0; transition: opacity .3s;
+    background: linear-gradient(rgba(var(--ink), .075), rgba(var(--ink), .04)), var(--bg); box-shadow: inset 0 1px 0 rgba(var(--ink), .07); }
+  nav button.active .np { opacity: 1; background: linear-gradient(rgba(var(--ink), .12), rgba(var(--ink), .075)), var(--bg); box-shadow: inset 0 1px 0 rgba(var(--ink), .11); }
+  .nf { inset: 0; opacity: 0; background: var(--nl); --m: radial-gradient(circle at var(--x, 30%) 100%, rgba(0, 0, 0, .6), rgba(0, 0, 0, .25) calc(var(--r) * .6), transparent var(--r)); -webkit-mask: var(--m); mask: var(--m); }
+  .ng { z-index: -2; left: 7%; right: 7%; bottom: -4px; height: 11px; border-radius: 50%; background: var(--nl); filter: blur(7px); opacity: 0; translate: 0 -9px; transition: opacity .35s, translate .35s ease-in; }
+  nav button .nav-go { position: absolute; display: block; right: 9px; top: calc(50% - 7px); width: 14px; height: 14px; opacity: 0; translate: -7px 0; transition: opacity .2s, translate .32s cubic-bezier(.22, 1, .36, 1); }
+  nav button:has(i:not(:empty)) .nav-go { display: none; }   /* the count of notices stands there */
+  nav button:focus-visible .np { opacity: 1; }
+  nav button:focus-visible:not(.active) .ng { opacity: .85; translate: 0 0; }
+  body.calm nav button :is(svg, span) { transition: none; }
+}
+@media (min-width: 701px) and (hover: hover) {
+  nav button:hover .np { opacity: 1; transition-duration: .18s; }
+  nav button:hover:not(.active) .ng { opacity: .85; translate: 0 0; transition: opacity .28s ease-out, translate .38s cubic-bezier(.22, 1, .36, 1); }
+  nav button:hover:not(.active) .nav-go { opacity: .7; translate: 0 0; transform: none; }
+  nav button:hover:not(.active) > :is(svg, span):not(.np, .ng, .nav-go) { transform: none; translate: 3px 0; }
+  body.calm nav button :is(svg, span) { transition: none; }
+}
 /* a preset is a small black tile lit from its foot (app.js drawLight), its name under it; an effect is only a name, shown on the stage */
 .fx, .home-rail .fx { background: none; border: 0; border-radius: var(--r); padding: 0 0 6px; text-align: center; }
 .fx:not(.comm):not(.add) { min-height: 112px; }
@@ -1825,8 +1849,7 @@ main .fan-tile:not(.on):hover { background: linear-gradient(rgba(var(--ink), .07
 .home-fx { position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 236px; }
 .home-fx > * { position: relative; }
 #home-stage { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5; pointer-events: none; }
-.home-fx .home-rail { margin-top: auto; }
-.home-rail .fx { flex: 0 0 auto; justify-content: center; min-height: 34px !important; padding: 0 14px; border-radius: 17px; }
+.home-rail .fx { flex: 0 0 auto; justify-content: center; min-height: 34px !important; padding: 0 14px; border-radius: 17px; transform-origin: 50% 85%; }   /* it grows up from its foot (app.js WAVE) */
 .home-rail .fx b { color: var(--text); }
 .fx-head { margin-bottom: 4px; }
 .fx b { color: var(--muted); font-weight: 500; transition: color .15s; }

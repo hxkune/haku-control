@@ -324,10 +324,6 @@ void link_suspend(int on);
 void link_crash(void);                   // a crash: hardware mode back if the hub is held, nothing taken after
 int  link_json(char *out, int cap);
 
-// ---- unfold.cpp: the settings window unfolds from a line, the first time it opens
-void unfold_begin(HWND w);               // before it is shown
-void unfold_page(void);                  // its page has drawn itself
-
 // ---- main.c: application state shared with the settings window
 #ifdef HAKU_DEV   // build.cmd dev: separate instance for testing, no PC hardware access, no admin rights
 #define APP_ID L"haku-control-dev"
