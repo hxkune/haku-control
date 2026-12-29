@@ -3,6 +3,22 @@
 // What changed, shown once in the window after an update (app.js, whatsNew). Newest first; every version has its
 // points in each language. Add the new version's entry here with each release.
 const WHATSNEW = [
+  { v: '0.4.117',
+    en: ['Wallpapers (Pro): the Wallpaper Engine tab searches all of Steam, not only the ones you have. Pick one, press Subscribe in Steam, and haku sets it once it has downloaded.',
+      'The menu: point at an entry and light in the colours of your effect comes out from under it; a click sends it along the entry.',
+      'Home: the arrows stand on both sides of the effects’ names, the row glides, and the names swell under the mouse in a wave.',
+      'A device switched on or off fades in its picture instead of changing at once.',
+      'The window opens at once, with no opening animation. The header blurs all that scrolls under it, and there is less grain on the background.'],
+    ru: ['Обои (Pro): вкладка Wallpaper Engine ищет по всему Steam, а не только среди скачанных. Выберите обои, нажмите «Подписаться» в Steam, и haku поставит их, когда они скачаются.',
+      'Меню: наведите на пункт, и из-под него выйдет свет в цветах вашего эффекта; от клика он растекается по пункту.',
+      'Главная: стрелки стоят по бокам от названий эффектов, ряд едет плавно, а названия под мышкой растут волной.',
+      'Устройство при включении и выключении плавно загорается и гаснет на картинке, а не меняется разом.',
+      'Окно открывается сразу, без заставки. Шапка размывает всё, что под ней прокручивается, а зерна на фоне стало меньше.'],
+    fr: ['Fonds d’écran (Pro) : l’onglet Wallpaper Engine cherche dans tout Steam, pas seulement parmi les vôtres. Choisissez-en un, cliquez sur S’abonner dans Steam, et haku l’applique une fois téléchargé.',
+      'Le menu : pointez une entrée et une lumière aux couleurs de votre effet sort de dessous ; un clic la fait courir le long de l’entrée.',
+      'Accueil : les flèches encadrent les noms des effets, la rangée glisse, et les noms grossissent en vague sous la souris.',
+      'Un appareil allumé ou éteint change en fondu sur son image, et non d’un coup.',
+      'La fenêtre s’ouvre aussitôt, sans animation d’ouverture. L’en-tête floute tout ce qui défile dessous, et le fond a moins de grain.'] },
   { v: '0.4.116',
     en: ['A new look: calm, nearly black, in white and grey. The colour now comes from your lights alone.',
       'Effects play on one big screen, on Home and in Lighting. Point at a name and the light flows into that effect; a click turns it on.',
